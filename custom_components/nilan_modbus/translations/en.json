@@ -1,0 +1,117 @@
+{
+  "title": "Nilan CTS400 (ES1077)",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Confirm the controller",
+        "description": "Check the controller label or installation documentation. A successful Modbus read cannot identify the model. Disable any other integration or automation that writes to this unit before continuing.",
+        "data": {
+          "transport": "Connection",
+          "confirm_cts400": "I have confirmed this is a Nilan CTS400 (ES1077) and disabled other Modbus writers for this unit"
+        }
+      },
+      "tcp": {
+        "title": "Connect over Modbus TCP",
+        "description": "Use the gateway's Modbus TCP mode, not a transparent serial tunnel. On a Waveshare gateway, configure its RS-485 side for 19200 baud, 8 data bits, even parity and 1 stop bit. The default TCP port is 502 and the default CTS400 unit ID is 30. Setup only reads the controller.",
+        "data": {
+          "host": "Gateway hostname or IP address",
+          "port": "Modbus TCP port",
+          "unit_id": "Modbus unit ID"
+        }
+      },
+      "serial": {
+        "title": "Connect over serial RTU",
+        "description": "Choose the local RS-485 adapter visible to Home Assistant. Prefer its persistent /dev/serial/by-id path. The CTS400 uses RTU at 19200 baud, 8 data bits, even parity and 1 stop bit (19200 8E1). The default unit ID is 30. Setup only reads the controller.",
+        "data": {
+          "device": "Serial device",
+          "unit_id": "Modbus unit ID"
+        }
+      }
+    },
+    "error": {
+      "confirmation_required": "Confirm the controller model and disable other writers before continuing.",
+      "invalid_host": "Enter a hostname or IP address, without a scheme, path or port.",
+      "invalid_device": "Select a local serial device under /dev/.",
+      "not_integer": "Enter a whole number.",
+      "cannot_connect": "The controller did not return the expected readings. Check the connection, transport settings and unit ID.",
+      "link_in_use": "Home Assistant is already using this connection with different link settings."
+    },
+    "abort": {
+      "already_configured": "This endpoint and Modbus unit ID are already configured."
+    }
+  },
+  "selector": {
+    "transport": {
+      "options": {
+        "tcp": "Modbus TCP gateway",
+        "serial": "Local serial RTU (19200 8E1)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "outdoor_temperature": { "name": "Outdoor air temperature" },
+      "supply_temperature": { "name": "Supply air temperature" },
+      "extract_temperature": { "name": "Extract air temperature" },
+      "exhaust_temperature": { "name": "Exhaust air temperature" },
+      "humidity": { "name": "Humidity" },
+      "extract_fan": { "name": "Extract fan output" },
+      "supply_fan": { "name": "Supply fan output" },
+      "after_heater_percent": { "name": "After-heater output" },
+      "fan_level": { "name": "Reported fan level" },
+      "fan_level_setpoint": { "name": "Requested fan level" },
+      "filter_days_remaining": { "name": "Filter time remaining" },
+      "alarm_status": { "name": "Alarm status" },
+      "alarm_code_1": { "name": "Alarm code 1" },
+      "alarm_code_2": { "name": "Alarm code 2" },
+      "alarm_code_3": { "name": "Alarm code 3" },
+      "co2": { "name": "Carbon dioxide" },
+      "voc": { "name": "Volatile organic compounds" }
+    },
+    "binary_sensor": {
+      "bypass_open": { "name": "Bypass damper" },
+      "filter_change": { "name": "Filter change required" },
+      "winter_mode": { "name": "Winter mode" },
+      "after_heating": { "name": "After-heating" },
+      "deicing": { "name": "De-icing" },
+      "running": { "name": "Ventilation running" },
+      "alarm": { "name": "Alarm" }
+    },
+    "fan": {
+      "ventilation": { "name": "Ventilation (requested speed)" }
+    },
+    "number": {
+      "season_threshold": { "name": "Season changeover threshold" },
+      "filter_interval": { "name": "Filter change interval" }
+    }
+  },
+  "exceptions": {
+    "write_failed": {
+      "message": "The CTS400 did not confirm the command. Check the controller's current state before retrying."
+    },
+    "readback_failed": {
+      "message": "The command was sent, but the CTS400 could not be read back. Check its current state before retrying."
+    },
+    "entry_unloading": {
+      "message": "This controller is being unloaded. No command was sent."
+    },
+    "unit_unavailable": {
+      "message": "The last read or command failed. No command was sent. Wait for a successful controller refresh."
+    },
+    "command_queue_full": {
+      "message": "The controller already has 10 commands in progress or waiting. This command was not sent."
+    },
+    "command_expired": {
+      "message": "The command expired while waiting for the controller. No command was sent."
+    },
+    "invalid_percentage": {
+      "message": "Choose a fan percentage between 0 and 100."
+    },
+    "invalid_fan_step": {
+      "message": "The CTS400 steps by one level (25%). To select another speed directly, set the fan percentage."
+    },
+    "invalid_setting": {
+      "message": "Choose a value from {min} to {max} {unit}, in steps of {step} {unit}."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+FROM ghcr.io/home-assistant/home-assistant:2026.12.2
+RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: --target /opt/checks mypy==2.4.1
+ENV MYPYPATH=/usr/src/homeassistant PYTHONPATH=/opt/checks:/usr/src/homeassistant
+WORKDIR /src
+ENTRYPOINT ["python", "-B", "-m", "mypy"]
+CMD ["--no-incremental", "--cache-dir=/dev/null", "--explicit-package-bases", "--follow-imports=silent", "--check-untyped-defs", "--show-error-codes", "custom_components/nilan_modbus"]

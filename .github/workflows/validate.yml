@@ -1,0 +1,43 @@
+name: Validate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check types against Home Assistant
+        run: |
+          podman build -t localhost/cts400-mypy:2026.12.2 -f tools/Containerfile.mypy tools
+          podman run --rm --network none --read-only \
+            -v "$GITHUB_WORKSPACE:/src:ro" localhost/cts400-mypy:2026.12.2
+      - name: Lint
+        run: |
+          podman run --rm --network none --read-only \
+            -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint ruff \
+            ghcr.io/home-assistant/hassfest:latest check --no-cache --target-version py314 custom_components tests tools
+      - name: Run board and Home Assistant simulator tests
+        run: |
+          podman run --rm --network none --read-only --tmpfs /tmp:rw,size=128m \
+            -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint python \
+            ghcr.io/home-assistant/home-assistant:2026.12.2 \
+            -B -m unittest discover -s tests -v
+  hassfest:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+  hacs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
+          comment: "false"

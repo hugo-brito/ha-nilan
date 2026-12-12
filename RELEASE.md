@@ -1,0 +1,43 @@
+# Release gates
+
+The goal is a CTS400 owner installing a tagged release through Home Assistant, seeing trustworthy measurements, and controlling **only the intended unit**. Being listed in search is a later milestone. The user installing from a link need not wait for catalog review.
+
+## What counts as evidence
+
+| Gate | Pass condition | Save |
+| --- | --- | --- |
+| 1. Independent package | A clean profile loads only `nilan_modbus` from the installed component directory. No CTS602 or original `nilan` installation is required. The license and icon are present in the installed payload. | Source revision, component inventory, and package check |
+| 2. Read-only setup | In HA 2026.12.2 a real config flow reaches two simulated units. Input `0xFFCE` displays as -5.0 C, the base unit has no optional air-quality entities, and the simulator records zero writes on setup or polling. | Test run, HA version and image ID |
+| 3. Correct controls and recovery | An addressed fan request is read back before starting; a mismatched read-back fails and never starts the unit. Requested and reported speed remain distinct. The connection recovers after an outage, closes after the last unload, and a fresh HA process restores both devices with identical registry IDs. | Board tests and isolated wire/HA test output |
+| 4. Installable beta | On the intended public repository, tests, hassfest and HACS validation pass on the same SHA, without ignores. Publish `0.1.0b1` as a GitHub pre-release. A tester installs that tag through **Add from link** into an empty profile; a separate test leaves the original Nilan integration's files unchanged. | Release URL, three check URLs, independent Marketplace install record |
+| 5. Real hardware pilot | Owner approves the cutover. Verify a restorable backup, pause dependent automations, and disable the old CTS400 polling/control path. Collect 24 hours of read-only measurements and compare with the display. Rehearse rollback and verify the old path reports fresh readings before proceeding. | Private, redacted results and an entity/device mapping |
+| 6. Stable release | Put `0.1.0` in the manifest, rerun the gates on the final SHA, and publish a full GitHub Release. Test both a fresh stable install and an upgrade from beta, including an automation reference and unchanged device/entity IDs. | Stable release URL, check URLs and both installation results |
+| 7. Catalog discovery | Submit an editable PR to the `integration` list in `hacs/default`. After merge and catalog refresh, a clean profile finds and installs the integration by name **without** a repository link. | Catalog PR and dated install result |
+
+Local test results are not GitHub check results. A matching manifest is not a Marketplace install. Tests on a simulator do not qualify as a hardware pilot, and a Git tag by itself is not a release.
+
+## Local qualification
+
+The test command in the [README](README.md#development) uses the official HA 2026.12.2 runtime with the public package copied into a new profile. Its TCP test uses real Modbus frames, intentionally acknowledges a write without retaining it, drops the link, then starts a new HA process with the persisted config, device and entity registries. A separate serial test sends RTU frames through a pair of disposable pseudo-terminals at 19200 8E1. Neither test mounts a host serial device or can reach the home network.
+
+The reference hardware and these tests serve different purposes: hardware evidence informs the register map, while the tests qualify this particular package and release tree. Mark a beta as hardware-piloted only after completing gate 5 with that beta.
+
+## Production behavior, not a copy of the fork
+
+The running reference system uses a native Modbus YAML package plus a verified-control component. The earlier [CTS400 PR](https://github.com/veista/nilan/pull/223) was a separate implementation. Preserve the reference system's distinctions when deciding what to publish:
+
+- The fan control requests a preset; the level the controller actually runs at is independent telemetry. An FC06 acknowledgement alone does not prove a change took effect.
+- Failed or missing reads must not turn into zero, an all-clear alarm, a successful command, or a stale available entity.
+- Probe and poll without writing. Do not select or probe other board families or search the network. A manually confirmed board type plus a successful read does not prove the device's identity.
+- A new config-entry domain cannot preserve existing history, trigger IDs, or dashboards by magic. Test migration and rollback without deleting old registry entries.
+- Public telemetry and supported commands belong here. Private notification routing, automations, dashboard conventions, credentials, IDs and backups do not. Filter-reset pulses, changes to other models and installer writes require separate evidence and must not be inferred from register names.
+
+Future controller support should add a tested board implementation behind the shared Modbus connection. Do not add a generic driver framework or board picker before there is a second verified board.
+
+## Release references
+
+- [Home Assistant shared Modbus units](https://contributors.home-assistant.io/core/internals/modbus/)
+- [Packaging a custom integration](https://contributors.home-assistant.io/marketplace/guides/integrations/)
+- [Marketplace and HACS validation](https://contributors.home-assistant.io/marketplace/reference/validation/)
+- [Publishing GitHub releases](https://contributors.home-assistant.io/marketplace/guides/releases/)
+- [Submitting to the catalog](https://contributors.home-assistant.io/marketplace/guides/catalog/)
