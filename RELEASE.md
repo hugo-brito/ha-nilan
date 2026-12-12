@@ -22,6 +22,16 @@ The test command in the [README](README.md#development) uses the official HA 202
 
 The reference hardware and these tests serve different purposes: hardware evidence informs the register map, while the tests qualify this particular package and release tree. Mark a beta as hardware-piloted only after completing gate 5 with that beta.
 
+## Verify the published beta through Marketplace
+
+The [operator-assisted smoke check](tools/marketplace_smoke.py) includes the PowerShell commands for three runs: `preflight`, `clean`, and `coexist`. Use the pinned HA image on a machine with Podman. No production config, controller, or personal credentials should be mounted.
+
+- `preflight` verifies the two public tags and component-file hashes anonymously. A pass here is **not** a Marketplace install.
+- `clean` starts an empty HA profile on loopback. A tester must onboard, accept the Marketplace warning, connect a test GitHub account through the normal device flow, and install `0.1.0b1` by link. Do not configure a physical controller. The check verifies the installed release and reads a loopback simulator.
+- `coexist` starts a different empty profile. Install the original `veista/nilan` version `1.2.28` from the catalog first and leave it unconfigured. Then install the beta by link. The check also verifies that the original component files stayed unchanged.
+
+Record a pass only when the corresponding run prints `PASS`. The tester handles authorization in their own browser; do not put account tokens in the shell or in an issue. Close the disposable profiles and revoke the test grant afterward.
+
 ## Production behavior, not a copy of the fork
 
 The running reference system uses a native Modbus YAML package plus a verified-control component. The earlier [CTS400 PR](https://github.com/veista/nilan/pull/223) was a separate implementation. Preserve the reference system's distinctions when deciding what to publish:
