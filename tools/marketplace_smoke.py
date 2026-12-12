@@ -39,10 +39,12 @@ from homeassistant.components.marketplace.utils.filters import (
     get_first_directory_in_directory,
 )
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, UnitOfTemperature
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.setup import async_setup_component
+from homeassistant.util.unit_conversion import TemperatureConverter
 from test_homeassistant import Wire, configure, entity
 
 BETA = ("hugo-brito/ha-nilan", "0.1.0b1", "nilan_modbus")
@@ -145,9 +147,15 @@ async def simulated_read(hass, installed):
         module = sys.modules["custom_components.nilan_modbus"]
         assert Path(module.__file__).resolve() == installed / "__init__.py"
         sensor = entity(hass, entry, "sensor", "outdoor_temperature")
-        assert float(hass.states.get(sensor).state) == -5.0 and wire.temperature_reads and not wire.writes
+        reading = hass.states.get(sensor)
+        assert reading is not None, f"Missing installed sensor: {sensor}"
+        unit = reading.attributes[ATTR_UNIT_OF_MEASUREMENT]
+        celsius = TemperatureConverter.convert(float(reading.state), unit, UnitOfTemperature.CELSIUS)
+        assert celsius == -5.0, f"Expected -5.0 C from I27; HA reported {reading.state} {unit}"
+        assert wire.temperature_reads and not wire.writes, "Expected a real I27 read with zero writes"
         assert await hass.config_entries.async_unload(entry.entry_id)
-        print(f"Installed nilan_modbus: unit 30, FC04 reads of I27={wire.temperature_reads}, -5.0 C, zero writes.")
+        print(f"Installed nilan_modbus: unit 30, FC04 reads of I27={wire.temperature_reads}, "
+              f"HA displayed {reading.state} {unit} (-5.0 C), zero writes.")
     finally:
         await wire.stop()
 
