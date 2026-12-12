@@ -30,7 +30,25 @@ The [operator-assisted smoke check](tools/marketplace_smoke.py) includes the Pow
 - `clean` starts an empty HA profile on loopback. A tester must onboard, accept the Marketplace warning, connect a test GitHub account through the normal device flow, and install `0.1.0b1` by link. Do not configure a physical controller. The check verifies the installed release and reads a loopback simulator. The same fixture should show -5.0 C in a Celsius profile or 23.0 F in a Fahrenheit profile; the verifier checks the reported unit as well as the reading.
 - `coexist` starts a different empty profile. Install the original `veista/nilan` version `1.2.28` from the catalog first and leave it unconfigured. Then install the beta by link. The check also verifies that the original component files stayed unchanged.
 
-Record a pass only when the corresponding run prints `PASS`. The tester handles authorization in their own browser; do not put account tokens in the shell or in an issue. Close the disposable profiles and revoke the test grant afterward.
+Record a pass only when the corresponding run prints `PASS`. A tester can post the result in the [beta installation sign-off](https://github.com/hugo-brito/ha-nilan/issues/1) on their own schedule. The tester handles authorization in their own browser; do not put account tokens in the shell or in an issue. Close the disposable profiles and revoke the test grant afterward.
+
+## Rehearse a package upgrade before promotion
+
+Use the [upgrade check](tools/upgrade_smoke.py) with the actual beta and proposed release packages. From the repository root, set `$baseline` and `$candidate` to the absolute paths of their extracted `custom_components/nilan_modbus` directories. Mount the packages read-only, not a Home Assistant configuration or backup:
+
+```powershell
+$tools = Join-Path $PWD 'tools'
+$tests = Join-Path $PWD 'tests'
+podman run --rm --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges `
+  --tmpfs /tmp:rw,size=192m -v "${tools}:/qa/tools:ro" -v "${tests}:/qa/tests:ro" `
+  -v "${baseline}:/baseline:ro" -v "${candidate}:/candidate:ro" `
+  -e PYTHONPATH=/qa/tests -w /tmp --entrypoint python `
+  ghcr.io/home-assistant/home-assistant:2026.12.2 -B /qa/tools/upgrade_smoke.py /baseline /candidate
+```
+
+Keep the package revisions with the result. A passing local promotion rehearsal is useful evidence about registry identities and automation behavior. It is not a Marketplace download of a public stable release, a restoration of the household installation, or a hardware test. Repeat qualification if the installable package changes.
+
+The read-only **Upgrade rehearsal** GitHub workflow runs the same check without a local setup. Choose a commit with a genuinely newer manifest for release qualification. To test the promotion procedure while the runtime still matches the first beta, select `version_only`: only the runner's temporary copy gets version `0.1.0`. Neither mode creates a tag, a release, or a deployment.
 
 ## Production behavior, not a copy of the fork
 

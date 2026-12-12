@@ -1,0 +1,49 @@
+name: Upgrade rehearsal
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_only:
+        description: Rehearse a temporary 0.1.0 promotion of the unchanged beta package
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test beta, upgrade, rollback and clean candidate install
+        env:
+          BETA_SHA: 8225d7a8db71a8a404ef1b05ee1d82abc38ec1aa
+          VERSION_ONLY: ${{ inputs.version_only }}
+        run: |
+          set -euo pipefail
+          component=custom_components/nilan_modbus
+          work=$(mktemp -d "$RUNNER_TEMP/cts400-upgrade.XXXXXX")
+          git fetch --no-tags --depth=1 https://github.com/hugo-brito/ha-nilan.git refs/tags/0.1.0b1
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$BETA_SHA"
+          mkdir "$work/baseline" "$work/candidate"
+          git archive "$BETA_SHA" -- "$component" | tar -xf - -C "$work/baseline"
+          git archive "$GITHUB_SHA" -- "$component" | tar -xf - -C "$work/candidate"
+          if [[ "$VERSION_ONLY" == true ]]; then
+            git diff --quiet "$BETA_SHA" "$GITHUB_SHA" -- "$component" || {
+              echo 'Version-only mode requires the exact published beta runtime.' >&2; exit 1;
+            }
+            manifest="$work/candidate/$component/manifest.json"
+            sed -i 's/"version": "0\.1\.0b1"/"version": "0.1.0"/' "$manifest"
+            test "$(jq -er '.version' "$manifest")" = 0.1.0
+            echo 'Version-only rehearsal in runner scratch; nothing is tagged or published.'
+          fi
+          podman run --rm --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --tmpfs /tmp:rw,size=192m -e PYTHONPATH=/qa/tests -w /tmp \
+            -v "$GITHUB_WORKSPACE/tools:/qa/tools:ro" -v "$GITHUB_WORKSPACE/tests:/qa/tests:ro" \
+            -v "$work/baseline/$component:/baseline:ro" -v "$work/candidate/$component:/candidate:ro" \
+            --entrypoint python ghcr.io/home-assistant/home-assistant:2026.12.2 \
+            -B /qa/tools/upgrade_smoke.py /baseline /candidate
