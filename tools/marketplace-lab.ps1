@@ -111,16 +111,32 @@ if ($Action -eq 'Stop') {
 }
 if ($Action -eq 'CopyPassword') {
     if (-not $hasSecret) { throw 'Start the lab first.' }
-    if ($IsWindows -and (Test-Path 'HKCU:\Software\Microsoft\Clipboard')) {
-        $settings = Get-ItemProperty 'HKCU:\Software\Microsoft\Clipboard'
-        if ($settings.EnableClipboardHistory -eq 1 -or $settings.EnableCloudClipboard -eq 1) {
-            throw 'Disable clipboard history and sync before copying a test password.'
+    if ($IsWindows) {
+        if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+            throw 'Private clipboard copy requires STA. Start pwsh -STA and retry; nothing was copied.'
         }
+        Add-Type -AssemblyName System.Windows.Forms
     }
     $password = Invoke-Podman run --pull=never --rm --network none --read-only --log-driver=none --cap-drop=ALL `
         --security-opt=no-new-privileges --secret "$secret,type=mount,target=lab_password" `
         --entrypoint cat $image /run/secrets/lab_password
-    Set-Clipboard -Value $password
+    try {
+        if ($password -isnot [string] -or $password -notmatch '\A[\x20-\x7E]{20,128}\z') {
+            throw 'Unexpected lab password format; nothing was copied.'
+        }
+        if ($IsWindows) {
+            # Publish the opt-out and Unicode text as one item; never briefly publish unmarked text.
+            $item = [Windows.Forms.DataObject]::new()
+            $marker = [IO.MemoryStream]::new([byte[]]@(1))
+            try {
+                $item.SetData('ExcludeClipboardContentFromMonitorProcessing', $false, $marker)
+                $item.SetText($password, [Windows.Forms.TextDataFormat]::UnicodeText)
+                [Windows.Forms.Clipboard]::SetDataObject($item, $true)
+            } finally { $marker.Dispose() }
+        } else {
+            Set-Clipboard -Value $password
+        }
+    } finally { Remove-Variable password }
     Write-Output "Copied the local HA test password for cts400tester ($Case) to your clipboard."
     return
 }

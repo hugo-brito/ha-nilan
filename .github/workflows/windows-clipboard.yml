@@ -1,0 +1,26 @@
+name: Windows lab clipboard
+
+on:
+  push:
+    paths:
+      - tools/marketplace-lab.ps1
+      - tests/test_lab_clipboard.ps1
+      - .github/workflows/windows-clipboard.yml
+  pull_request:
+    paths:
+      - tools/marketplace-lab.ps1
+      - tests/test_lab_clipboard.ps1
+      - .github/workflows/windows-clipboard.yml
+
+permissions:
+  contents: read
+
+jobs:
+  private-copy:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the native clipboard with synthetic test data
+        run: pwsh -NoProfile -NonInteractive -STA -File .\tests\test_lab_clipboard.ps1 -DisposableClipboard
