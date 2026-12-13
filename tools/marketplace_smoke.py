@@ -53,6 +53,8 @@ COMMITS = {BETA: "8225d7a8db71a8a404ef1b05ee1d82abc38ec1aa",
            ORIGINAL: "d7eb40a98b96eca36b9cffea3b5b72b76d6d20da"}
 CORE = {"time_zone": "UTC", "latitude": 0, "longitude": 0, "elevation": 0,
         "unit_system": "metric", "country": "US", "currency": "USD"}
+OPERATOR_MINUTES = 60
+INSTALL_MINUTES = 15
 
 
 def digest(content):
@@ -104,17 +106,37 @@ async def wait_for_install(hass, target):
     """Observe the real installer. Never register, install or accept on its behalf."""
     repo, tag, domain = target
     print(f"Install https://github.com/{repo} @ {tag} in the Marketplace; do NOT configure it.")
-    async with asyncio.timeout(900):
-        while True:
-            if entries := hass.config_entries.async_loaded_entries("marketplace"):
-                market = entries[0].runtime_data  # refreshed after GitHub connect reloads the entry
-                item = market.repositories.get_by_full_name(repo)
-                if item and item.data.installed and not item.installing:
-                    assert (item.data.domain, item.data.installed_version) == (domain, tag)
-                    if target == BETA:
-                        assert item.data.id in market.common.custom_repositories, "Not added from link"
-                    return
-            await asyncio.sleep(0.5)
+    awaiting_connection = target == BETA
+    stage = "GitHub connection" if awaiting_connection else "catalog installation"
+    print(f"Waiting up to {OPERATOR_MINUTES} minutes for {stage}.")
+    budget = asyncio.timeout(OPERATOR_MINUTES * 60)
+    try:
+        async with budget:
+            while True:
+                if entries := hass.config_entries.async_loaded_entries("marketplace"):
+                    market = entries[0].runtime_data  # connect can reload the entry
+                    if awaiting_connection and market.github_connected:
+                        awaiting_connection = False
+                        budget.reschedule(asyncio.get_running_loop().time() + INSTALL_MINUTES * 60)
+                        print(f"GITHUB CONNECTED: install {repo} @ {tag} within the next "
+                              f"{INSTALL_MINUTES} minutes. Connection alone is not a pass.")
+                    item = market.repositories.get_by_full_name(repo)
+                    if item and item.data.installed and not item.installing:
+                        assert (item.data.domain, item.data.installed_version) == (domain, tag)
+                        if target == BETA:
+                            assert item.data.id in market.common.custom_repositories, "Not added from link"
+                        return
+                await asyncio.sleep(0.5)
+    except TimeoutError:
+        if not budget.expired():
+            raise
+        if awaiting_connection:
+            reason = "no GitHub connection was observed before the operator window ended"
+        elif target == BETA:
+            reason = "a GitHub connection was observed, but the native install did not finish in time"
+        else:
+            reason = "the original catalog installation did not finish in the operator window"
+        raise TimeoutError(f"{repo} @ {tag}: {reason}; no install verified") from None
 
 
 class MeteredWire(Wire):

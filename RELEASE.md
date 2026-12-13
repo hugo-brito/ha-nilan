@@ -30,6 +30,8 @@ The [operator-assisted smoke check](tools/marketplace_smoke.py) includes the Pow
 - `clean` starts an empty HA profile on loopback. A tester must onboard, accept the Marketplace warning, connect a test GitHub account through the normal device flow, and install `0.1.0b1` by link. Do not configure a physical controller. The check verifies the installed release and reads a loopback simulator. The same fixture should show -5.0 C in a Celsius profile or 23.0 F in a Fahrenheit profile; the verifier checks the reported unit as well as the reading.
 - `coexist` starts a different empty profile. Install the original `veista/nilan` version `1.2.28` from the catalog first and leave it unconfigured. Then install the beta by link. The check also verifies that the original component files stayed unchanged.
 
+Start one profile at a time when the tester is present. For the beta, the helper allows up to 60 minutes for onboarding and GitHub authorization. Only when Home Assistant reports a connection does the separate 15-minute install window begin. These are local test timers, not GitHub device-code lifetimes. If GitHub says a code expired, request a fresh code through the same still-running test profile. The original catalog install in `coexist` gets its own 60-minute window and does not require GitHub sign-in.
+
 Record a pass only when the corresponding run prints `PASS`. A tester can post the result in the [beta installation sign-off](https://github.com/hugo-brito/ha-nilan/issues/1) on their own schedule. The tester handles authorization in their own browser; do not put account tokens in the shell or in an issue. Close the disposable profiles and revoke the test grant afterward.
 
 ## Rehearse a package upgrade before promotion
