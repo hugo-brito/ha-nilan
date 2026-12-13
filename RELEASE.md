@@ -46,7 +46,9 @@ Use the [PowerShell lab launcher](tools/marketplace-lab.ps1) from the root of th
    Set-Clipboard -Value ''
    ```
 
-   Review the Marketplace warning yourself. To connect a **test GitHub account** before installing anything, use **Settings > Devices & services > Marketplace > the entry's three dots > Reconfigure**. Complete the [official GitHub device flow](https://www.home-assistant.io/integrations/marketplace/#connecting-your-github-account) in GitHub's UI. A local HA login and a GitHub connection are separate. Do not import a PAT, copy authorization files between labs, or accept a warning by editing HA storage. Leave both Nilan packages **uninstalled**, and do not add the beta repository during setup.
+   Review the Marketplace warning yourself. In the **same signed-in tab**, open the repository shortcut for the lab you started: [clean (port 18223)](http://127.0.0.1:18223/marketplace/repository?owner=hugo-brito&repository=ha-nilan&category=integration) or [coexist (port 18224)](http://127.0.0.1:18224/marketplace/repository?owner=hugo-brito&repository=ha-nilan&category=integration). If the warning took you to the catalog, open the shortcut again. HA 2026.12.2 hides **Reconfigure** on the system-created Marketplace entry; you do not need that menu.
+
+   If GitHub is not connected, the shortcut opens **Connect GitHub**. Click **Continue** to see a fresh code in HA. Leave that dialog open and complete the [official GitHub device flow](https://www.home-assistant.io/integrations/marketplace/#connecting-your-github-account) on GitHub with your **test account**. If HA offers **Add repository** after connecting, cancel it for now. A local HA login and a GitHub connection are separate. Do not import a PAT, copy authorization files between labs, or accept a warning by editing HA storage. Leave both packages **uninstalled** and the beta **unadded** until `Verify`.
 
 3. **Verify the real installation.** `Status` tests an actual login and reports `WarningAccepted` and `GitHubConnected`, not passwords or tokens. Once both are true:
 
