@@ -24,6 +24,44 @@ The reference hardware and these tests serve different purposes: hardware eviden
 
 ## Verify the published beta through Marketplace
 
+### Reusable Podman test installation
+
+Use the [PowerShell lab launcher](tools/marketplace-lab.ps1) from the root of this checkout on the test workstation. It runs a real Home Assistant Container, without a host Python installation. The `clean` lab is at `http://127.0.0.1:18223`; `coexist` uses a different config volume, test password and port (`18224`). Neither uses your home configuration, a hardware device, the Podman socket or a checkout of the integration as its installed code. Setup has **no countdown**. The lab needs outbound Internet access for the real Marketplace.
+
+1. **Start one profile and create its test user.** With PowerShell 7.2+ and Podman running:
+
+   ```powershell
+   podman pull ghcr.io/home-assistant/home-assistant:2026.12.2
+   .\tools\marketplace-lab.ps1 -Case clean -Action Start
+   .\tools\marketplace-lab.ps1 -Case clean -Action Status
+   ```
+
+   `Start` uses HA's normal onboarding to create the local `cts400tester` administrator. Subsequent starts authenticate the same user; they do not reset it. A random test-only password is kept as a Podman secret, outside Git and not mounted into the HA server. Alternatively, on the **first** start supply `-InitialPassword (Read-Host 'Choose a test-only HA password' -AsSecureString)` to choose your own 20-128 character printable ASCII test password. Never use your home or GitHub password.
+
+2. **Authorize once per independent lab.** Open the loopback URL in a dedicated browser profile. Sign in as `cts400tester`. If you used the generated password, run the following yourself in a private local terminal with clipboard history/sync disabled, paste into the **local HA** login form, then clear your clipboard. Do not send it to someone else.
+
+   ```powershell
+   .\tools\marketplace-lab.ps1 -Case clean -Action CopyPassword
+   # After pasting into the local HA form:
+   Set-Clipboard -Value ''
+   ```
+
+   Review the Marketplace warning yourself. To connect a **test GitHub account** before installing anything, use **Settings > Devices & services > Marketplace > the entry's three dots > Reconfigure**. Complete the [official GitHub device flow](https://www.home-assistant.io/integrations/marketplace/#connecting-your-github-account) in GitHub's UI. A local HA login and a GitHub connection are separate. Do not import a PAT, copy authorization files between labs, or accept a warning by editing HA storage. Leave both Nilan packages **uninstalled**, and do not add the beta repository during setup.
+
+3. **Verify the real installation.** `Status` tests an actual login and reports `WarningAccepted` and `GitHubConnected`, not passwords or tokens. Once both are true:
+
+   ```powershell
+   .\tools\marketplace-lab.ps1 -Case clean -Action Verify
+   ```
+
+   `Verify` restarts only the lab on the same volume and URL and runs the existing checker in the foreground. Refresh the same browser tab if necessary. Use **Add from link** for `hugo-brito/ha-nilan`, enable pre-releases, and install `0.1.0b1`. Do **not** configure a device: the checker configures and reads its own loopback simulator and checks the actual installed files. Only `PASS:` is success. For `coexist`, repeat with `-Case coexist`: in verification mode install `veista/nilan` `1.2.28` first, leave it unconfigured, then add and install the beta.
+
+4. **Stop and resume.** `.\tools\marketplace-lab.ps1 -Case clean -Action Stop` stops the server, not the test account or its volume. `Start` brings it back. The two profiles can retain their own legitimately approved connections across restarts. A revoked grant must be authorized again. Before repeating an install test, use the lab's normal HA UI to remove the test config entry, uninstall the packages under test and remove the beta from **Added from links**. The checker refuses a dirty baseline; it never deletes a profile to make a run pass.
+
+The labeled Podman volume contains private **test** configuration (including any GitHub grant HA stores); the labeled secret contains only that profile's **HA** password. Do not publish, cache or copy the volume as a fixture. Protect the Podman machine as you would any development account. Revoke the grant in GitHub before retiring a lab. Nothing in `Stop` or `Verify` deletes a volume or resets credentials. If you deliberately want to discard a stopped clean lab, the two exact resources are `ha-nilan-marketplace-lab-clean-config` (volume) and `ha-nilan-marketplace-lab-clean-owner` (secret); removing them loses that test account. See [Home Assistant Container](https://www.home-assistant.io/installation/linux/#install-home-assistant-container) for the underlying installation type.
+
+### Single-use alternative
+
 The [operator-assisted smoke check](tools/marketplace_smoke.py) includes the PowerShell commands for three runs: `preflight`, `clean`, and `coexist`. Use the pinned HA image on a machine with Podman. No production config, controller, or personal credentials should be mounted.
 
 - `preflight` verifies the two public tags and component-file hashes anonymously. A pass here is **not** a Marketplace install.

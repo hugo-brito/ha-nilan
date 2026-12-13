@@ -29,6 +29,31 @@ jobs:
             -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint python \
             ghcr.io/home-assistant/home-assistant:2026.12.2 \
             -B -m unittest discover -s tests -v
+      - name: Verify the reusable HA test user on a fresh runner
+        shell: pwsh
+        run: |
+          $lab = './tools/marketplace-lab.ps1'
+          $name = 'ha-nilan-marketplace-lab-clean'
+          $PSNativeCommandUseErrorActionPreference = $false
+          foreach ($item in @(@('container', $name), @('volume', "$name-config"), @('secret', "$name-owner"))) {
+            & podman $item[0] exists $item[1]
+            if ($LASTEXITCODE -ne 1) { throw 'Expected an unused lab on a fresh runner; preserving existing resources.' }
+          }
+          try {
+            $first = & $lab -Action Start
+            $firstContainer = podman inspect --format '{{.Id}}' $name
+            if (-not $first.Created -or -not $first.Owner -or $first.Username -ne 'cts400tester' -or
+                $first.UserIdDigest -notmatch '^[0-9a-f]{16}$') { throw 'Test owner was not provisioned.' }
+            & $lab -Action Stop
+            $again = & $lab -Action Start
+            $status = & $lab -Action Status
+            if ($firstContainer -eq (podman inspect --format '{{.Id}}' $name) -or $again.Created -or
+                $again.UserIdDigest -ne $first.UserIdDigest -or $status.UserIdDigest -ne $first.UserIdDigest -or
+                $status.WarningAccepted -or $status.GitHubConnected) { throw 'Unexpected lab identity or grant.' }
+            Write-Output 'Same real HA test owner after container replacement; no Marketplace or GitHub consent fabricated.'
+          } finally {
+            & $lab -Action Stop
+          }
   hassfest:
     runs-on: ubuntu-24.04
     steps:

@@ -16,9 +16,53 @@ from tools.marketplace_smoke import (
     BETA,
     CORE,
     ORIGINAL,
+    lab_profile,
+    require_clean_install,
     simulated_read,
     wait_for_install,
 )
+
+
+class PersistentLabTests(unittest.TestCase):
+    def test_profile_survives_reopen_but_cannot_be_used_for_the_other_case(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile = lab_profile(root, "clean")
+            marker = profile / "retained-test-setting"
+            marker.write_text("unchanged")
+            self.assertEqual(lab_profile(root, "clean"), profile)
+            with self.assertRaisesRegex(ValueError, "different|unrecognized"):
+                lab_profile(root, "coexist")
+            self.assertEqual(marker.read_text(), "unchanged")
+
+    def test_unknown_nonempty_volume_is_not_adopted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            existing = root / "configuration.yaml"
+            existing.write_text("test-only sentinel")
+            with self.assertRaisesRegex(ValueError, "unrecognized"):
+                lab_profile(root, "clean")
+            self.assertEqual(list(root.iterdir()), [existing])
+
+    def test_preexisting_custom_repo_is_not_evidence_of_add_from_link(self):
+        market = Mock()
+        item = SimpleNamespace(data=SimpleNamespace(installed=False, id="42"))
+        market.repositories.get_by_full_name.side_effect = lambda name: item if name == BETA[0] else None
+        market.common.custom_repositories = {"42"}
+        hass = Mock()
+        hass.config_entries.async_entries.return_value = []
+        hass.config_entries.async_loaded_entries.return_value = [SimpleNamespace(runtime_data=market)]
+        with tempfile.TemporaryDirectory() as tmp:
+            components = Path(tmp) / "custom_components"
+            with self.assertRaisesRegex(ValueError, "already added"):
+                require_clean_install(hass, components)
+            market.common.custom_repositories.clear()
+            require_clean_install(hass, components)
+            components.mkdir()
+            (components / ORIGINAL[2]).mkdir()
+            with self.assertRaisesRegex(ValueError, "component"):
+                require_clean_install(hass, components)
+            self.assertTrue((components / ORIGINAL[2]).is_dir())
 
 
 class MarketplaceWaitTests(unittest.TestCase):

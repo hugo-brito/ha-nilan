@@ -32,6 +32,8 @@ The domain `nilan_modbus` is new. It does not import entries from a YAML Modbus 
 
 ## Development
 
+For a real browser and local test user, use the [reusable Podman test installation](RELEASE.md#reusable-podman-test-installation). It keeps the test account across restarts. No personal Home Assistant instance or Nilan controller is required.
+
 From the repository root in PowerShell, run the tests in the same Home Assistant image used by CI. The test container has no external network, mounts the source read-only and writes its disposable HA profiles to memory. It never uses a real controller.
 
 ```powershell

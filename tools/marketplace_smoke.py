@@ -19,6 +19,9 @@ the warning and approve HA's GitHub device flow in the UI only if authorized,
 using a test account, never the owner's credentials. No grant means no install.
 Record the UI's successful install (not a login or consent screen) alongside the
 printed package/read evidence. Close the test profile and revoke the grant.
+
+For a reusable, loopback-only Podman lab with a real test user, use the
+marketplace-lab.ps1 launcher and the test-lab instructions in RELEASE.md.
 """
 
 import argparse
@@ -27,6 +30,7 @@ import hashlib
 import json
 import sys
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout
@@ -41,11 +45,11 @@ from homeassistant.components.marketplace.utils.filters import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, UnitOfTemperature
 from homeassistant.const import __version__ as HA_VERSION
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.setup import async_setup_component
 from homeassistant.util.unit_conversion import TemperatureConverter
-from test_homeassistant import Wire, configure, entity
+from test_homeassistant import Wire, configure, entity, until
 
 BETA = ("hugo-brito/ha-nilan", "0.1.0b1", "nilan_modbus")
 ORIGINAL = ("veista/nilan", "1.2.28", "nilan")
@@ -55,6 +59,7 @@ CORE = {"time_zone": "UTC", "latitude": 0, "longitude": 0, "elevation": 0,
         "unit_system": "metric", "country": "US", "currency": "USD"}
 OPERATOR_MINUTES = 60
 INSTALL_MINUTES = 15
+LAB_MOUNT = Path("/nilan-qa")
 
 
 def digest(content):
@@ -100,6 +105,45 @@ async def public_payload(client, target):
 def snapshot(directory):
     return {p.relative_to(directory).as_posix(): digest(p.read_bytes())
             for p in directory.rglob("*") if p.is_file()}
+
+
+def lab_profile(volume, case):
+    """Keep local users and consent in a case-specific lab, never adopt an existing HA config."""
+    marker = volume / ".ha-nilan-marketplace-lab"
+    expected = f"v1:{case}\n"
+    if marker.is_symlink() or volume.is_symlink() or not volume.is_dir():
+        raise ValueError("unrecognized lab volume")
+    if not marker.exists():
+        if any(volume.iterdir()):
+            raise ValueError("unrecognized nonempty volume; nothing was changed")
+        with marker.open("x", encoding="ascii") as output:
+            output.write(expected)
+    elif not marker.is_file() or marker.stat().st_size != len(expected) or marker.read_text() != expected:
+        raise ValueError("unrecognized lab volume or a different test case")
+    profile = volume / "profile"
+    if profile.is_symlink():
+        raise ValueError("a lab profile must not be a link")
+    profile.mkdir(mode=0o700, exist_ok=True)
+    return profile
+
+
+def require_clean_install(hass, components):
+    """Account setup may persist. Previous installs must not count as a new run."""
+    if components.is_symlink() or (components.exists() and
+                                   (not components.is_dir() or any(components.iterdir()))):
+        raise ValueError("lab already contains component files; use the setup UI to clean the test baseline")
+    entries = hass.config_entries.async_loaded_entries("marketplace")
+    if len(entries) != 1:
+        raise ValueError("expected one loaded Marketplace in the lab")
+    market = entries[0].runtime_data
+    for repo, _, domain in (BETA, ORIGINAL):
+        if hass.config_entries.async_entries(domain):
+            raise ValueError(f"{domain} is already configured in this lab")
+        item = market.repositories.get_by_full_name(repo)
+        if item and item.data.installed:
+            raise ValueError(f"{repo} is already installed in this lab")
+        if repo == BETA[0] and item and item.data.id in market.common.custom_repositories:
+            raise ValueError(f"{repo} is already added; remove it from Added from links before verifying")
 
 
 async def wait_for_install(hass, target):
@@ -182,26 +226,44 @@ async def simulated_read(hass, installed):
         await wire.stop()
 
 
-async def run(mode):
+async def run(mode, lab=None):
     assert HA_VERSION == "2026.12.2"
-    async with ClientSession(timeout=ClientTimeout(total=30)) as client:
-        original = await public_payload(client, ORIGINAL) if mode != "clean" else None
-        beta = await public_payload(client, BETA)
+    if lab and not LAB_MOUNT.is_mount():
+        raise ValueError("missing dedicated Podman lab volume; use marketplace-lab.ps1")
+    if lab != "setup":
+        async with ClientSession(timeout=ClientTimeout(total=30)) as client:
+            original = await public_payload(client, ORIGINAL) if mode != "clean" else None
+            beta = await public_payload(client, BETA)
     if mode == "preflight":
         return
 
-    with tempfile.TemporaryDirectory() as tmp:
+    directory = nullcontext(lab_profile(LAB_MOUNT, mode)) if lab else tempfile.TemporaryDirectory()
+    with directory as tmp:
         profile = Path(tmp)
         components = profile / "custom_components"
-        assert not components.exists()
-        hass = HomeAssistant(tmp)
+        if not lab:
+            assert not components.exists()
+        hass = HomeAssistant(str(profile))
         hass.config.skip_pip = True
         loader.async_setup(hass)
         try:
             assert await bootstrap.async_from_config_dict({"homeassistant": CORE}, hass) is hass
             assert await async_setup_component(hass, "marketplace", {})
+            if lab == "setup":
+                print(f"LAB SETUP: {mode}; no installation, verification timer, or device configuration.")
+                code = await hass.async_run()
+                if code:
+                    raise SystemExit(code)
+                return
             await hass.async_start()
-            print("Open http://127.0.0.1:18123 in a fresh test browser profile. Use Settings > Marketplace.")
+            if lab:
+                await hass.async_block_till_done()
+                try:
+                    await until(lambda: hass.config_entries.async_loaded_entries("marketplace"), 60)
+                except TimeoutError as exc:
+                    raise RuntimeError("Marketplace did not load in the lab; no verification was started") from exc
+                require_clean_install(hass, components)
+            print("Open the loopback test instance in a dedicated browser profile. Use Settings > Marketplace.")
             if original is not None:
                 print("Search the catalog for the original first; it does not need a GitHub connection.")
                 await wait_for_install(hass, ORIGINAL)
@@ -224,7 +286,8 @@ async def run(mode):
                 print(f"Original unconfigured; before = after = {inventory(original)} ({len(original)} files).")
             print(f"PASS: HA {HA_VERSION} {mode} Marketplace record, installed bytes ({inventory(beta)}) and read.")
         finally:
-            await hass.async_stop()
+            if hass.state is not CoreState.stopped:
+                await hass.async_stop()
 
 
 if __name__ == "__main__":
@@ -232,4 +295,8 @@ if __name__ == "__main__":
         raise SystemExit("Use python -B without -O; all checks must be enabled.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("preflight", "clean", "coexist"))
-    asyncio.run(run(parser.parse_args().mode))
+    parser.add_argument("--lab", choices=("setup", "verify"), help="use only the launcher's dedicated named volume")
+    args = parser.parse_args()
+    if args.lab and args.mode == "preflight":
+        parser.error("preflight does not need a persistent lab")
+    asyncio.run(run(args.mode, args.lab))
