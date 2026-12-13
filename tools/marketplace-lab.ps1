@@ -36,13 +36,19 @@ function Test-Resource($kind, $resource) {
 function Get-LabContainer {
     if (-not (Test-Resource container $name)) { return }
     $info = (Invoke-Podman container inspect --format '{{.Id}}|{{.Image}}|{{index .Config.Labels "io.github.hugo-brito.ha-nilan.lab"}}|{{index .Config.Labels "lab-mode"}}|{{.State.Running}}' $name).Split('|')
+    if ($info.Count -ne 5 -or $info[0] -notmatch '^[a-f0-9]{64}$') { throw "Invalid lab container identity at $name." }
     $mount = Invoke-Podman container inspect --format '{{range .Mounts}}{{if eq .Destination "/nilan-qa"}}{{.Type}}:{{.Name}}{{end}}{{end}}' $info[0]
-    $runtime = Invoke-Podman container inspect --format '{{.HostConfig.Privileged}}|{{.HostConfig.ReadonlyRootfs}}|{{len .Mounts}}|{{json .Config.Entrypoint}}|{{json .Config.Cmd}}' $info[0]
-    $expected = 'false|true|3|["python"]|["-Bu","/smoke/check.py","{0}","--lab","{1}"]' -f $Case,$info[3]
-    if ($info[1] -ne $imageId -or $info[2] -ne $scope -or $info[3] -notin @('setup', 'verify') -or
-        $info[4] -ne 'true' -or $mount -ne "volume:$volume" -or $runtime -ne $expected -or
-        (Invoke-Podman port $info[0] 8123/tcp) -ne "127.0.0.1:$port") {
-        throw "Unexpected container at $name; it was not used or stopped."
+    # Config.Entrypoint changed type between Podman 4 and 6; Path/Args describe the actual process on both.
+    $runtime = Invoke-Podman container inspect --format '{{.HostConfig.Privileged}}|{{.HostConfig.ReadonlyRootfs}}|{{len .Mounts}}|{{.Path}}|{{json .Args}}' $info[0]
+    $expected = 'false|true|3|python|["-Bu","/smoke/check.py","{0}","--lab","{1}"]' -f $Case,$info[3]
+    $checks = @{
+        image = $info[1] -eq $imageId; owner = $info[2] -eq $scope; mode = $info[3] -in @('setup', 'verify')
+        running = $info[4] -eq 'true'; volume = $mount -eq "volume:$volume"; runtime = $runtime -eq $expected
+        loopback = (Invoke-Podman port $info[0] 8123/tcp) -eq "127.0.0.1:$port"
+    }
+    $mismatch = @($checks.Keys | Where-Object { -not $checks[$_] })
+    if ($mismatch.Count) {
+        throw "Unexpected container at $name ($($mismatch -join ', ')); it was not used or stopped."
     }
     [pscustomobject]@{ Id = $info[0]; Mode = $info[3] }
 }
