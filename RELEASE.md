@@ -11,10 +11,16 @@ The goal is a CTS400 owner installing a tagged release through Home Assistant, s
 | 3. Correct controls and recovery | An addressed fan request is read back before starting; a mismatched read-back fails and never starts the unit. Requested and reported speed remain distinct. The connection recovers after an outage, closes after the last unload, and a fresh HA process restores both devices with identical registry IDs. | Board tests and isolated wire/HA test output |
 | 4. Installable beta | On the intended public repository, tests, hassfest and HACS validation pass on the same SHA, without ignores. Publish `0.1.0b1` as a GitHub pre-release. A tester installs that tag through **Add from link** into an empty profile; a separate test leaves the original Nilan integration's files unchanged. | Release URL, three check URLs, independent Marketplace install record |
 | 5. Real hardware pilot | Owner approves the cutover. Verify a restorable backup and alarm coverage, pause write-capable automations, and disable the old CTS400 polling/control path. Collect 24 hours of read-only measurements and compare with an independent reference as described below. Rehearse rollback and verify the old path reports fresh readings before proceeding. | Private, redacted results and an entity/device mapping |
-| 6. Stable release | Put `0.1.0` in the manifest, rerun the gates on the final SHA, and publish a full GitHub Release. Test both a fresh stable install and an upgrade from beta, including an automation reference and unchanged device/entity IDs. | Stable release URL, check URLs and both installation results |
+| 6. First stable release | Put `0.1.0` in the manifest, rerun the gates on the final SHA, and publish a full GitHub Release. Test both a fresh stable install and an upgrade from beta, including an automation reference and unchanged device/entity IDs. | Stable release URL, check URLs and both installation results |
 | 7. Catalog discovery | Submit an editable PR to the `integration` list in `hacs/default`. After merge and catalog refresh, a clean profile finds and installs the integration by name **without** a repository link. | Catalog PR and dated install result |
 
 Local test results are not GitHub check results. A matching manifest is not a Marketplace install. Tests on a simulator do not qualify as a hardware pilot, and a Git tag by itself is not a release.
+
+## Automatic stable releases
+
+After a push to `main` passes **Validate**, [Release](.github/workflows/release.yml) bumps the manifest to `major.minor.YYDDD.revision`, tags the bump commit with a `v` prefix, and publishes a full GitHub Release with generated notes. It keeps major and minor from the manifest, uses the UTC year and day of year, and starts the day's revision at `1`. For example, December 16, 2026 starts at `0.1.26350.1`, tagged `v0.1.26350.1`.
+
+To publish manually, run **Actions > Release > Run workflow** on `main`; it runs the same validation before bumping. The workflow skips stale commits, changes only the manifest version, and marks its commit `[skip ci]`. The existing `0.1.0` release and beta tags are unchanged. Prerelease versions are not promoted automatically.
 
 ## Local qualification
 
