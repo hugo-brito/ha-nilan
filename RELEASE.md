@@ -67,7 +67,7 @@ Use the [PowerShell lab launcher](tools/marketplace-lab.ps1) from the root of th
    Set-Clipboard -Value ''
    ```
 
-   Review the Marketplace warning yourself. In the **same signed-in tab**, open the repository shortcut for the lab you started: [clean (port 18223)](http://127.0.0.1:18223/marketplace/repository?owner=hugo-brito&repository=ha-nilan&category=integration) or [coexist (port 18224)](http://127.0.0.1:18224/marketplace/repository?owner=hugo-brito&repository=ha-nilan&category=integration). If the warning took you to the catalog, open the shortcut again. HA 2026.12.2 hides **Reconfigure** on the system-created Marketplace entry; you do not need that menu.
+   Review the Marketplace warning yourself. In the **same signed-in tab**, open the repository shortcut for the lab you started: [clean (port 18223)](http://127.0.0.1:18223/marketplace/repository?owner=hugo-brito&repository=ha-nilan-modbus&category=integration) or [coexist (port 18224)](http://127.0.0.1:18224/marketplace/repository?owner=hugo-brito&repository=ha-nilan-modbus&category=integration). If the warning took you to the catalog, open the shortcut again. HA 2026.12.2 hides **Reconfigure** on the system-created Marketplace entry; you do not need that menu.
 
    If GitHub is not connected, the shortcut opens **Connect GitHub**. Click **Continue** to see a fresh code in HA. Leave that dialog open and complete the [official GitHub device flow](https://www.home-assistant.io/integrations/marketplace/#connecting-your-github-account) on GitHub with your **test account**. If HA offers **Add repository** after connecting, cancel it for now. A local HA login and a GitHub connection are separate. Do not import a PAT, copy authorization files between labs, or accept a warning by editing HA storage. Leave both packages **uninstalled** and the beta **unadded** until `Verify`.
 
@@ -77,7 +77,7 @@ Use the [PowerShell lab launcher](tools/marketplace-lab.ps1) from the root of th
    .\tools\marketplace-lab.ps1 -Case clean -Action Verify
    ```
 
-   `Verify` restarts only the lab on the same volume and URL and runs the existing checker in the foreground. Refresh the same browser tab if necessary. Use **Add from link** for `hugo-brito/ha-nilan`, enable pre-releases, and install `0.1.0b1`. Do **not** configure a device: the checker configures and reads its own loopback simulator and checks the actual installed files. Only `PASS:` is success. For `coexist`, repeat with `-Case coexist`: in verification mode install `veista/nilan` `1.2.28` first, leave it unconfigured, then add and install the beta.
+   `Verify` restarts only the lab on the same volume and URL and runs the existing checker in the foreground. Refresh the same browser tab if necessary. Use **Add from link** for `hugo-brito/ha-nilan-modbus`, enable pre-releases, and install `0.1.0b1`. Do **not** configure a device: the checker configures and reads its own loopback simulator and checks the actual installed files. Only `PASS:` is success. For `coexist`, repeat with `-Case coexist`: in verification mode install `veista/nilan` `1.2.28` first, leave it unconfigured, then add and install the beta.
 
 4. **Stop and resume.** `.\tools\marketplace-lab.ps1 -Case clean -Action Stop` stops the server, not the test account or its volume. `Start` brings it back. The two profiles can retain their own legitimately approved connections across restarts. A revoked grant must be authorized again. Before repeating an install test, use the lab's normal HA UI to remove the test config entry, uninstall the packages under test and remove the beta from **Added from links**. The checker refuses a dirty baseline; it never deletes a profile to make a run pass.
 
@@ -93,7 +93,7 @@ The [operator-assisted smoke check](tools/marketplace_smoke.py) includes the Pow
 
 Start one profile at a time when the tester is present. For the beta, the helper allows up to 60 minutes for onboarding and GitHub authorization. Only when Home Assistant reports a connection does the separate 15-minute install window begin. These are local test timers, not GitHub device-code lifetimes. If GitHub says a code expired, request a fresh code through the same still-running test profile. The original catalog install in `coexist` gets its own 60-minute window and does not require GitHub sign-in.
 
-Record a pass only when the corresponding run prints `PASS`. A tester can post the result in the [beta installation sign-off](https://github.com/hugo-brito/ha-nilan/issues/1) on their own schedule. The tester handles authorization in their own browser; do not put account tokens in the shell or in an issue. Close the disposable profiles and revoke the test grant afterward.
+Record a pass only when the corresponding run prints `PASS`. A tester can post the result in the [beta installation sign-off](https://github.com/hugo-brito/ha-nilan-modbus/issues/1) on their own schedule. The tester handles authorization in their own browser; do not put account tokens in the shell or in an issue. Close the disposable profiles and revoke the test grant afterward.
 
 ## Rehearse a package upgrade before promotion
 

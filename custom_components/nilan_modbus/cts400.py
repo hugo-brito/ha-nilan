@@ -17,7 +17,7 @@ from modbus_connection import ModbusError, ModbusUnit
 _LOGGER = logging.getLogger(__name__)
 _TIMEOUT = 30.0  # One budget for waiting for the board AND completing the operation.
 _RETRY_TIMEOUT = 5.0  # For all of the second read, so a dead link is still reported soon.
-_RESET_WINDOW = 10.0  # How long a filter reset may take to show in I110 and I49.
+_RESET_WINDOW = 20.0  # The reference unit showed a reset after 0.3 to 48 s, not at once.
 _RESET_INTERVAL = 1.0
 _MAX_COMMANDS = 10  # Includes the active command.
 _WRITE_VALUES = {
