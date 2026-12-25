@@ -40,17 +40,22 @@ class NilanFan(NilanEntity, FanEntity):
     )
 
     @property
-    def is_on(self) -> bool:
-        return bool(self.coordinator.data["running"])
+    def available(self) -> bool:
+        return super().available and "running" in self.coordinator.data
+
+    @property
+    def is_on(self) -> bool | None:
+        running = self.coordinator.data.get("running")
+        return bool(running) if running is not None else None
 
     @property
     def percentage(self) -> int | None:
         if not self.is_on:
-            return 0
+            return 0 if self.is_on is False else None
         # H69 describes what was requested, not proof of the physical level.
         # I63 is deliberately exposed as a separate, read-only reported level.
-        level = self.coordinator.data["fan_level_setpoint"]
-        return int(level) * _STEP if level in range(5) else None
+        level = self.coordinator.data.get("fan_level_setpoint")
+        return int(level) * _STEP if level is not None else None
 
     async def async_turn_on(
         self,
