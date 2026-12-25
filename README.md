@@ -8,7 +8,7 @@ The reference hardware is a Comfort 250 Top, controller firmware 1.0, using a Wa
 
 Use the [Marketplace install link](https://my.home-assistant.io/redirect/marketplace_repository/?owner=hugo-brito&repository=ha-nilan&category=integration) or add the repository manually:
 
-1. On Home Assistant 2026.12.2 or newer, open **Settings > Marketplace > Add from link**. Connect GitHub if prompted and enter `https://github.com/hugo-brito/ha-nilan`. To try the beta, enable pre-releases and select `0.1.0b1`.
+1. On Home Assistant 2026.12.2 or newer, open **Settings > Marketplace > Add from link**. Connect GitHub if prompted and enter `https://github.com/hugo-brito/ha-nilan`.
 2. Install the integration, then choose **Settings > Devices & services > Add integration > Nilan CTS400 (ES1077)**.
 3. Confirm the controller model from its label. A reply to a Modbus read proves the endpoint is reachable, not which controller is attached. For a TCP gateway, enter its local address, TCP port and unit ID; use Modbus TCP, not raw serial forwarding. For a directly attached RS485 adapter, select its serial device in HA. The serial connection uses Modbus RTU at 19200 baud, 8E1. The reference controller uses unit ID 30.
 
@@ -18,8 +18,10 @@ No separate Modbus YAML or Python package installation is required. Do not confi
 
 - **Ventilation:** stopped or one of four requested levels. A 50% request means level 2. The requested setting and the **reported physical fan level** are separate: the controller can run at a different level. A successful command means the setting was read back, not that the fan physically reached that speed.
 - **Season threshold and filter interval:** configuration controls with range checks and read-back. The unit retains responsibility for seasonal changeover.
+- **Reset filter timer:** press it after changing the filters. It restarts the controller's countdown from the configured interval and checks that the days left and the filter flag follow. It can't tell whether the filters were changed, and if the countdown was already full there is nothing to confirm.
 - **Telemetry:** temperatures, humidity, ventilation status, filter state and raw controller alarms. CO2 or VOC readings are conditional on the fitted sensor. No alarm-code meanings are invented.
-- The integration does not expose an arbitrary register-write service. It does not pulse the filter-reset register, acknowledge alarms or change installer settings. The verified season threshold is **not** a room thermostat; no climate target is advertised. Household notifications, dashboard templates and automations remain yours.
+- **Lost readings:** a failed poll, or one with a value that makes no sense, is read once more. If one value is still wrong, only the entities that depend on it become unavailable. A command that was refused before anything was written shows an error and keeps the readings.
+- The integration does not expose an arbitrary register-write service. It does not acknowledge alarms or change installer settings. The verified season threshold is **not** a room thermostat; no climate target is advertised. Household notifications, dashboard templates and automations remain yours.
 
 ## Moving from another installation
 

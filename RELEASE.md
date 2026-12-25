@@ -22,6 +22,17 @@ After a push to `main` passes **Validate**, [Release](.github/workflows/release.
 
 To publish manually, run **Actions > Release > Run workflow** on `main`; it runs the same validation before bumping. The workflow skips stale commits, changes only the manifest version, and marks its commit `[skip ci]`. The existing `0.1.0` release and beta tags are unchanged. Prerelease versions are not promoted automatically.
 
+## Publish a beta from a pull request
+
+Every merge to `main` is a stable release, so prove a change on real hardware before merging it. Keep the pull request open and publish a beta from it:
+
+1. The pull request sets the next numeric version, for example `0.2.0`.
+2. On a throwaway branch, add one commit that changes only the manifest version to `0.2.0b1`. Never merge that commit: the release job refuses a beta version on `main`.
+3. Push the branch. With that branch selected, run **Actions > Validate** and **Actions > Upgrade rehearsal**. Both must pass on this commit; Validate doesn't run on its own outside `main` and pull requests.
+4. Tag that commit `v0.2.0b1` and publish it as a GitHub pre-release. Only installations that chose the beta see it. They are offered the stable release later.
+
+Don't merge anything else to `main` while the pull request is open. The version bump would conflict with it.
+
 ## Local qualification
 
 The test command in the [README](README.md#development) uses the official HA 2026.12.2 runtime with the public package copied into a new profile. Its TCP test uses real Modbus frames, intentionally acknowledges a write without retaining it, drops the link, then starts a new HA process with the persisted config, device and entity registries. A separate serial test sends RTU frames through a pair of disposable pseudo-terminals at 19200 8E1. Neither test mounts a host serial device or can reach the home network.
@@ -31,6 +42,8 @@ The reference hardware and these tests serve different purposes: hardware eviden
 For the hardware comparison, use the controller's numeric display if fitted. On a buttons-and-LEDs unit, use a passive record of the beta's actual requests and responses, decoded independently using the CTS400 register map. Pair each sample with the same unit, register space, address and HA poll; compare flags and levels exactly, and temperatures after signed conversion and rounding to the displayed precision. Do not start a second poller. LEDs, historical readings and two views of the same HA entity are not numeric references. Keep captures private. If independent readings, evidence of zero pilot writes, or alarm monitoring through loss of telemetry are missing, gate 5 stays open.
 
 ## Verify the published beta through Marketplace
+
+`Verify` below checks only the first beta, `0.1.0b1`. For a newer beta, use the lab's `Start`, enable pre-releases and install that version from the repository page.
 
 ### Reusable Podman test installation
 
@@ -98,7 +111,7 @@ podman run --rm --network none --read-only --cap-drop=ALL --security-opt=no-new-
 
 Keep the package revisions with the result. A passing local promotion rehearsal is useful evidence about registry identities and automation behavior. It is not a Marketplace download of a public stable release, a restoration of the household installation, or a hardware test. Repeat qualification if the installable package changes.
 
-The read-only **Upgrade rehearsal** GitHub workflow runs the same check without a local setup. Choose a commit with a genuinely newer manifest for release qualification. To test the promotion procedure while the runtime still matches the first beta, select `version_only`: only the runner's temporary copy gets version `0.1.0`. Neither mode creates a tag, a release, or a deployment.
+The read-only **Upgrade rehearsal** GitHub workflow runs the same check without a local setup. Choose the published tag to upgrade from and the Home Assistant version. New entities are fine; a missing or changed one fails the check. It creates no tag, release or deployment.
 
 ## Production behavior, not a copy of the fork
 
@@ -108,7 +121,7 @@ The running reference system uses a native Modbus YAML package plus a verified-c
 - Failed or missing reads must not turn into zero, an all-clear alarm, a successful command, or a stale available entity.
 - Probe and poll without writing. Do not select or probe other board families or search the network. A manually confirmed board type plus a successful read does not prove the device's identity.
 - A new config-entry domain cannot preserve existing history, trigger IDs, or dashboards by magic. Test migration and rollback without deleting old registry entries.
-- Public telemetry and supported commands belong here. Private notification routing, automations, dashboard conventions, credentials, IDs and backups do not. Filter-reset pulses, changes to other models and installer writes require separate evidence and must not be inferred from register names.
+- Public telemetry and supported commands belong here. Private notification routing, automations, dashboard conventions, credentials, IDs and backups do not. Changes to other models and installer writes require separate evidence and must not be inferred from register names. The filter reset (H51) was confirmed on the reference unit first.
 
 Future controller support should add a tested board implementation behind the shared Modbus connection. Do not add a generic driver framework or board picker before there is a second verified board.
 

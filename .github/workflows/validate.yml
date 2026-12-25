@@ -2,6 +2,7 @@ name: Validate
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -10,6 +11,22 @@ permissions:
   contents: read
 
 jobs:
+  home_assistant:
+    name: Tests on Home Assistant ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    continue-on-error: ${{ matrix.version == 'stable' }} # Early warning, never a gate.
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [2026.12.2, 2026.12.3, stable]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run board and Home Assistant simulator tests
+        run: |
+          podman run --rm --network none --read-only --tmpfs /tmp:rw,size=128m \
+            -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint python \
+            ghcr.io/home-assistant/home-assistant:${{ matrix.version }} \
+            -B -m unittest discover -s tests -v
   tests:
     runs-on: ubuntu-24.04
     steps:
@@ -24,12 +41,6 @@ jobs:
           podman run --rm --network none --read-only \
             -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint ruff \
             ghcr.io/home-assistant/hassfest:latest check --no-cache --target-version py314 custom_components tests tools
-      - name: Run board and Home Assistant simulator tests
-        run: |
-          podman run --rm --network none --read-only --tmpfs /tmp:rw,size=128m \
-            -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint python \
-            ghcr.io/home-assistant/home-assistant:2026.12.2 \
-            -B -m unittest discover -s tests -v
       - name: Verify the reusable HA test user on a fresh runner
         shell: pwsh
         run: |
