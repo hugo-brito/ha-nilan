@@ -51,7 +51,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util.unit_conversion import TemperatureConverter
 from test_homeassistant import Wire, configure, entity, until
 
-BETA = ("hugo-brito/ha-nilan", "0.1.0b1", "nilan_modbus")
+BETA = ("hugo-brito/ha-nilan-modbus", "0.1.0b1", "nilan_modbus")
 ORIGINAL = ("veista/nilan", "1.2.28", "nilan")
 COMMITS = {BETA: "8225d7a8db71a8a404ef1b05ee1d82abc38ec1aa",
            ORIGINAL: "d7eb40a98b96eca36b9cffea3b5b72b76d6d20da"}
