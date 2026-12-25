@@ -170,7 +170,11 @@ def worker(profile, phase, version):
             with frozen.open("x") as f:
                 json.dump(snapshot, f)
         else:
-            assert snapshot == json.loads(frozen.read_text()), "identity or automation differs from beta"
+            # A newer package may add entities. It must never drop or change one.
+            baseline = json.loads(frozen.read_text())
+            lost = [row for row in baseline.pop("entities") if row not in snapshot["entities"]]
+            assert not lost, f"baseline entities changed or disappeared: {lost}"
+            assert baseline == {k: v for k, v in snapshot.items() if k != "entities"}, "entry or automation changed"
         evidence = f"{EVENT} source={SOURCE} value=-4.5; identity " + ("frozen" if phase == "beta" else "unchanged")
     print(f"{phase}: {DOMAIN} {version}; 2 entries/devices, {len(snapshot['entities'])} entities; "
           f"{evidence}; zero writes", flush=True)
@@ -192,8 +196,8 @@ def main():
     parser.add_argument("candidate_component_directory", type=Path)
     args = parser.parse_args()
     beta, candidate = args.baseline_component_directory, args.candidate_component_directory
-    if HA_VERSION != "2026.12.2" or not __debug__:
-        parser.error("requires HA 2026.12.2 with Python assertions enabled")
+    if Version(HA_VERSION) < Version("2026.12.2") or not __debug__:
+        parser.error("requires HA 2026.12.2 or newer with Python assertions enabled")
     try:
         old, new = package_version(beta), package_version(candidate)
         if Version(new) <= Version(old):
