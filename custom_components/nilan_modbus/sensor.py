@@ -50,12 +50,15 @@ SENSORS = (
         )
         for key in ("extract_fan", "supply_fan", "after_heater_percent")
     ),
-    SensorEntityDescription(key="fan_level"),
-    SensorEntityDescription(key="fan_level_setpoint"),
+    *(
+        SensorEntityDescription(key=key, state_class=SensorStateClass.MEASUREMENT)
+        for key in ("fan_level", "fan_level_setpoint")
+    ),
     SensorEntityDescription(
         key="filter_days_remaining",
         native_unit_of_measurement=UnitOfTime.DAYS,
         device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.MEASUREMENT,
     ),
     *(
         SensorEntityDescription(key=key, entity_category=EntityCategory.DIAGNOSTIC)

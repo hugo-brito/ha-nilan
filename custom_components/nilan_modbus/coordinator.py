@@ -12,7 +12,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from modbus_connection import ModbusError
 
 from .const import CONF_UNIT_ID, DOMAIN, MODEL, POLL_INTERVAL
-from .cts400 import CTS400, BoardError
+from .cts400 import CTS400, BoardError, NoFilterIntervalError
 
 _LOGGER = logging.getLogger(__name__)
 _IO_ERRORS = (BoardError, ModbusError, OSError)
@@ -20,6 +20,7 @@ _IO_ERRORS = (BoardError, ModbusError, OSError)
 # *before* they can wait behind a poll or another command's readback.
 _MAX_OUTSTANDING_COMMANDS = 10
 _COMMAND_TIMEOUT = 30.0
+_SNAPSHOT_RESERVE = 5.0  # Kept free after a filter reset to publish fresh readings.
 type Snapshot = dict[str, int | float | bool]
 type NilanConfigEntry = ConfigEntry[NilanCoordinator]
 
@@ -36,7 +37,9 @@ class NilanCoordinator(DataUpdateCoordinator[Snapshot]):
             config_entry=entry,
             name=entry.title,
             update_interval=POLL_INTERVAL,
-            always_update=False,
+            # Notify after every read. A poll queued behind a failed command
+            # started while all was well, so HA would see no change to report.
+            always_update=True,
         )
         self._board = board
         # HA serializes frames on the shared link. This lock additionally keeps
@@ -92,18 +95,39 @@ class NilanCoordinator(DataUpdateCoordinator[Snapshot]):
                 raise HomeAssistantError(
                     translation_domain=DOMAIN, translation_key="command_expired"
                 ) from err
-            self.async_set_update_error(err)
+            written = (
+                err.write_attempted
+                if isinstance(err, BoardError)
+                else self._board.write_attempted
+            )
+            if failure_key == "write_failed" and not written:
+                # Only reads were sent, so the last readings still stand. If the
+                # link is down, the next poll reports it.
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="command_not_sent"
+                ) from err
+            self._distrust_readings(err)
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key=failure_key
             ) from err
         except asyncio.CancelledError:
-            if failure_key is not None:
+            if failure_key == "readback_failed" or (
+                failure_key is not None and self._board.write_attempted
+            ):
                 # Cancellation may arrive after a frame was sent. Do not retry
                 # it or keep advertising the previous snapshot as confirmed.
-                self.async_set_update_error(UpdateFailed("CTS400 command interrupted"))
+                self._distrust_readings(UpdateFailed("CTS400 command interrupted"))
             raise
         finally:
             self._outstanding_commands -= 1
+
+    def _distrust_readings(self, err: Exception) -> None:
+        """Mark the entities unavailable and read again now, not at the next poll."""
+        self.async_set_update_error(err)
+        assert self.config_entry is not None
+        self.config_entry.async_create_background_task(
+            self.hass, self.async_refresh(), f"{self.name} - read after failed command"
+        )
 
     def _check_writable(self) -> None:
         if self._unloading:
@@ -137,3 +161,29 @@ class NilanCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def async_set_filter_interval(self, value: int) -> None:
         await self._async_write(lambda: self._board.set_filter_interval(value))
+
+    async def async_reset_filter(self) -> None:
+        settle_by = self.hass.loop.time() + _COMMAND_TIMEOUT - _SNAPSHOT_RESERVE
+        confirmed = False
+
+        async def reset() -> None:
+            nonlocal confirmed
+            try:
+                confirmed = await self._board.reset_filter(settle_by)
+            except NoFilterIntervalError as err:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="no_filter_interval"
+                ) from err
+
+        await self._async_write(reset)
+        # The snapshot just published may be the first read to show the reset.
+        days = self.data.get("filter_days_remaining")
+        confirmed = confirmed or (
+            days is not None
+            and days == self.data.get("filter_interval")
+            and self.data.get("filter_change") is False
+        )
+        if not confirmed:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="reset_not_visible"
+            )

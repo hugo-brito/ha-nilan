@@ -83,11 +83,23 @@
     "number": {
       "season_threshold": { "name": "Season changeover threshold" },
       "filter_interval": { "name": "Filter change interval" }
+    },
+    "button": {
+      "reset_filter": { "name": "Reset filter timer" }
     }
   },
   "exceptions": {
     "write_failed": {
       "message": "The CTS400 did not confirm the command. Check the controller's current state before retrying."
+    },
+    "command_not_sent": {
+      "message": "The CTS400 did not return valid readings for this command. No command was sent."
+    },
+    "no_filter_interval": {
+      "message": "The filter change interval is 0 days, so the timer cannot be reset. No command was sent. Set an interval first."
+    },
+    "reset_not_visible": {
+      "message": "The filter reset was sent, but the CTS400 does not show it yet. Check the filter readings before retrying."
     },
     "readback_failed": {
       "message": "The command was sent, but the CTS400 could not be read back. Check its current state before retrying."

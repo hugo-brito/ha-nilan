@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -11,16 +12,19 @@ import time
 import tty
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from homeassistant import bootstrap, loader
 from homeassistant.components.marketplace.repositories.integration import (
     _check_loadable_manifest,
 )
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from modbus_connection import _client as modbus_client
 from pymodbus.server import ModbusSerialServer, ModbusTcpServer
 from pymodbus.simulator import DataType, SimData, SimDevice
 
@@ -36,13 +40,45 @@ class Wire:
         self.temperature = temperature
         self.writes = []
         self.ignore_next_preset = False
+        self.words = {}  # (function code, address): what the board holds from the next read.
+        self.reset_lag = 0  # I110 reads before a filter reset shows; math.inf is never.
+        self.lost = []  # Function codes; the next matching reply is dropped.
+        self.wrong_echo = False
+        self.silent = False
         self.server = None
+
+    def trace(self, sending: bool, frame: bytes) -> bytes:
+        """Spoil a reply after the device has already acted on the request."""
+        if not sending:
+            return frame
+        if self.silent:
+            return b""
+        if self.lost and frame[7] == self.lost[0]:
+            self.lost.pop(0)
+            return b""
+        if self.wrong_echo and frame[7] == 6:
+            self.wrong_echo = False
+            return frame[:-1] + bytes([frame[-1] ^ 2])
+        return frame
 
     def device(self, unit: int, extra: int) -> SimDevice:
         previous_preset = None
+        reset_in = interval = None
 
         async def action(code, base, address, count, registers, values):
-            nonlocal previous_preset
+            nonlocal previous_preset, reset_in, interval
+            if values is None:
+                if code == 4 and address == 110 and reset_in is not None:
+                    if reset_in:
+                        reset_in -= 1
+                    else:
+                        reset_in = None
+                        self.words.update({(4, 110): interval, (4, 49): 0})
+                for space, register in list(self.words):
+                    if space == code and address <= register < address + count:
+                        registers[register - base] = self.words.pop((space, register))
+            elif address == 51:
+                reset_in, interval = self.reset_lag, registers[50 - base]
             if values is not None:
                 self.writes.append((unit, code, address, tuple(values)))
                 if self.ignore_next_preset and address == 69:
@@ -63,14 +99,15 @@ class Wire:
         ]
         if extra == 2:
             inputs.append(words(47, 650))
-        holdings = [words(45, 130), words(48, extra), words(50, 90),
+        holdings = [words(45, 130), words(48, extra), words(50, 90, 0),
                     words(53, 1), words(69, 1, 0)]
         bits = [SimData(0, values=False, datatype=DataType.BITS)]
         return SimDevice(unit, (bits, bits, holdings, inputs), action=action)
 
     async def start(self) -> None:
         self.server = ModbusTcpServer(
-            [self.device(30, 0), self.device(31, 2)], address=(HOST, PORT)
+            [self.device(30, 0), self.device(31, 2)], address=(HOST, PORT),
+            trace_packet=self.trace,
         )
         await self.server.serve_forever(background=True)
 
@@ -120,6 +157,182 @@ async def until(check, timeout):
     async with asyncio.timeout(timeout):
         while not check():
             await asyncio.sleep(0.1)
+
+
+def record_unavailable(hass):
+    """Collect every entity that becomes unavailable, however briefly."""
+    seen = set()
+
+    @callback
+    def changed(event):
+        new = event.data["new_state"]
+        if new is not None and new.state == "unavailable":
+            seen.add(new.entity_id)
+
+    hass.bus.async_listen(EVENT_STATE_CHANGED, changed)
+    return seen
+
+
+async def exercise_faults(hass, wire):
+    """One unit, real frames, and replies that go missing or come back wrong."""
+    result = await configure(hass, 30)
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result
+    entry = result["result"]
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    board = sys.modules[f"custom_components.{DOMAIN}.cts400"]
+    board._RESET_WINDOW, board._RESET_INTERVAL = 0.5, 0.02
+    # From here on, nothing below can recover by waiting for the next poll.
+    coordinator.update_interval = None
+    await coordinator.async_refresh()
+
+    registry = entities(hass, entry)
+    ids = {e.translation_key: e.entity_id for e in registry}
+    assert len(registry) == len(ids) == 26, sorted(ids)
+    button = er.async_get(hass).async_get(ids["reset_filter"])
+    assert (button.unique_id, button.original_name, button.entity_category) == (
+        f"tcp://{HOST}:{PORT}#30_reset_filter", "Reset filter timer", "config"
+    ), button
+    for key in ("fan_level", "fan_level_setpoint", "filter_days_remaining"):
+        assert hass.states.get(ids[key]).attributes["state_class"] == "measurement", key
+
+    unavailable = record_unavailable(hass)
+
+    def state(key):
+        return hass.states.get(ids[key]).state
+
+    async def attempt(domain, service, key, **data):
+        """Return the translation key of the error, or None on success."""
+        try:
+            await hass.services.async_call(
+                domain, service, {"entity_id": ids[key], **data}, blocking=True
+            )
+        except HomeAssistantError as err:
+            assert str(err) != err.translation_key, f"untranslated: {err}"
+            return err.translation_key
+        return None
+
+    def reset():
+        return attempt("button", "press", "reset_filter")
+
+    async def show(**words):
+        """Set registers such as i110=0, poll, and start a clean record."""
+        wire.words.update({(4 if k[0] == "i" else 3, int(k[1:])): v for k, v in words.items()})
+        await coordinator.async_refresh()
+        assert not wire.words, wire.words
+        wire.writes.clear()
+        unavailable.clear()
+
+    async def recovered(*writes):
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert wire.writes == list(writes), wire.writes
+        assert unavailable == set(ids.values()), unavailable
+        assert not [k for k in ids if state(k) == "unavailable"], "did not recover"
+
+    pulse = (30, 6, 51, (1,))
+    # Stopped throughout: a reset must not start the fan. Then an already full timer.
+    for days, due, lag in ((0, 1, 0), (0, 1, 4), (90, 0, 0)):
+        await show(i110=days, i49=due, i50=due)
+        wire.reset_lag = lag
+        assert await reset() is None
+        assert (state("filter_days_remaining"), state("filter_change")) == ("90", "off")
+        assert wire.writes == [pulse] and not unavailable, (wire.writes, unavailable)
+        assert state("ventilation") == "off"
+
+    await show(i110=0, i49=1)
+    wire.reset_lag = math.inf
+    wire.words[4, 27] = 0xFFD3
+    assert await reset() == "reset_not_visible"
+    assert (state("filter_days_remaining"), state("filter_change")) == ("0", "on")
+    assert state("outdoor_temperature") == "-4.5", "readings were not refreshed"
+    assert wire.writes == [pulse] and not unavailable, (wire.writes, unavailable)
+    wire.reset_lag = 0
+
+    for interval, error in ((0, "no_filter_interval"), (361, "command_not_sent"), (14, None)):
+        await show(h50=interval)
+        assert await reset() == error, interval
+        assert wire.writes == ([] if error else [pulse]) and not unavailable, interval
+    assert state("filter_days_remaining") == "14"
+    print("Filter reset: one pulse; confirmed at once and late; refused without an interval.")
+
+    for wrong in (True, False):
+        await show(h50=90, i110=0, i49=1)
+        if wrong:
+            wire.wrong_echo = True
+        else:
+            wire.lost = [6]
+        assert await reset() == "write_failed"
+        await recovered(pulse)
+        assert state("filter_days_remaining") == "90"
+
+    # A poll that queued behind the failing command must not hide the recovery.
+    await show()
+    wire.lost = [6]
+    press = asyncio.create_task(reset())
+    await until(lambda: wire.writes, 5)
+    await asyncio.gather(press, coordinator.async_refresh())
+    assert press.result() == "write_failed"
+    await recovered(pulse)
+    print("Wrong or lost FC06 reply: one write, unavailable, then read again at once.")
+
+    await show(i110=0, i49=1)
+    wire.reset_lag = 5
+    press = asyncio.create_task(reset())
+    await until(lambda: wire.writes, 5)
+    assert await attempt("fan", "set_percentage", "ventilation", percentage=50) is None
+    assert press.done() and press.result() is None
+    assert wire.writes == [pulse, (30, 6, 69, (2,)), (30, 6, 70, (1,))], wire.writes
+    assert not unavailable, unavailable
+    wire.reset_lag = 0
+
+    for word, service in (
+        ({(3, 70): 2}, ("fan", "set_percentage", "ventilation", {"percentage": 75})),
+        ({(3, 50): 361}, ("number", "set_value", "filter_interval", {"value": 60})),
+    ):
+        await show(h70=1, h50=90)
+        wire.words.update(word)
+        *target, data = service
+        assert await attempt(*target, **data) == "command_not_sent"
+        assert not wire.writes and not unavailable, (wire.writes, unavailable)
+    await show(h70=1, h50=90)
+    wire.lost = [3]  # The command's first read.
+    assert await attempt("fan", "turn_off", "ventilation") == "command_not_sent"
+    assert not wire.writes and not unavailable, (wire.writes, unavailable)
+    print("Refused commands: nothing written, readings kept.")
+
+    for code in (4, 3):
+        wire.lost = [code]
+        await coordinator.async_refresh()
+        assert not wire.lost and not unavailable, unavailable
+    wire.lost = [4, 4]
+    await coordinator.async_refresh()
+    assert unavailable == set(ids.values()), unavailable
+    await show()
+    print("Polls: one lost reply goes unnoticed; two make every entity unavailable.")
+
+    for register, bad, good, missing in (
+        ("i31", 1001, 476, {"humidity"}),
+        ("h69", 5, 2, {"fan_level_setpoint"}),
+        ("h70", 2, 1, {"running", "ventilation"}),
+        ("i49", 2, 0, {"filter_change", "alarm", "alarm_status",
+                         "alarm_code_1", "alarm_code_2", "alarm_code_3"}),
+    ):
+        wire.words[4 if register[0] == "i" else 3, int(register[1:])] = bad
+        await coordinator.async_refresh()
+        assert unavailable == {ids[k] for k in missing}, (register, unavailable)
+        if register == "h69":
+            control = hass.states.get(ids["ventilation"])
+            assert (control.state, control.attributes["percentage"]) == ("on", None), control
+        await show(**{register: good})
+        assert not [k for k in ids if state(k) == "unavailable"], register
+    print("Out-of-range value: only its own entities are unavailable.")
+
+    wire.silent = True
+    assert not await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY, entry.state
+    assert (await configure(hass, 31))["errors"] == {"base": "cannot_connect"}
+    wire.silent = False
+    print("Silent board: no setup and no config entry.")
 
 
 async def exercise_serial(hass):
@@ -174,6 +387,11 @@ async def exercise(profile: Path, phase: str):
         if phase == "serial":
             await exercise_serial(hass)
             return
+        if phase == "faults":
+            # Requests time out after 10 s by default, which would only slow this down.
+            with patch.object(modbus_client, "_DEFAULT_TIMEOUT", 0.5):
+                await exercise_faults(hass, wire)
+            return
         registry_file = profile / "expected_registry.json"
         if phase == "restart":
             entries = hass.config_entries.async_entries(DOMAIN)
@@ -226,6 +444,7 @@ async def exercise(profile: Path, phase: str):
             await until(lambda key=target, expected=value: float(hass.states.get(key).state) == expected, 20)
 
         wire.writes.clear()
+        unavailable = record_unavailable(hass)
         wire.ignore_next_preset = True
         try:
             await fan("set_percentage", percentage=75)
@@ -234,7 +453,9 @@ async def exercise(profile: Path, phase: str):
         else:
             raise AssertionError("Setting was acknowledged but not retained; HA reported success")
         assert wire.writes == [(30, 6, 69, (3,))], wire.writes
-        assert hass.states.get(control).state == "unavailable"
+        assert control in unavailable
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert hass.states.get(control).state == "off"
         print("Verified FC06 on unit 30 only; requested 2 vs reported 1; rejected preset never starts fan.")
 
         before = registry_snapshot(hass)
@@ -282,6 +503,9 @@ class HomeAssistantInstallation(unittest.TestCase):
 
     def test_wire_and_fresh_process_restart(self):
         self.run_profile("install", "restart")
+
+    def test_faults_on_the_wire(self):
+        self.run_profile("faults")
 
     def test_serial_rtu_setup_and_telemetry(self):
         self.run_profile("serial")

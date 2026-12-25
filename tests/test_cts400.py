@@ -1,13 +1,18 @@
 """Hardware-free tests at the ModbusUnit boundary (no HA state or transport)."""
 
 import asyncio
+import math
 import unittest
 from unittest.mock import patch
 
 from modbus_connection import ModbusProtocolError
 
 from custom_components.nilan_modbus import cts400
-from custom_components.nilan_modbus.cts400 import CTS400, BoardError
+from custom_components.nilan_modbus.cts400 import (
+    CTS400,
+    BoardError,
+    NoFilterIntervalError,
+)
 
 
 class MemoryUnit:
@@ -22,10 +27,18 @@ class MemoryUnit:
         }
         self.holding = {45: 135, 48: 0, 50: 90, 69: 2, 70: 1}
         self.calls = []
+        self.reset_lag = 0  # I49/I110 reads before a filter reset shows; math.inf is never.
+        self._reset_in = None
 
     async def read_input_registers(self, address, count):
         self.calls.append(("I", address, count))
         await asyncio.sleep(0)
+        if address in (49, 110) and self._reset_in is not None:
+            if self._reset_in:
+                self._reset_in -= 1
+            else:
+                self._reset_in = None
+                self.inputs.update({49: 0, 110: self.holding[50]})
         return [self.inputs[a] for a in range(address, address + count)]
 
     async def read_holding_registers(self, address, count):
@@ -36,6 +49,9 @@ class MemoryUnit:
     async def write_register(self, address, value):
         self.calls.append(("W", address, value))
         await asyncio.sleep(0)
+        if address == 51:  # Self-clearing, so there is nothing to read back.
+            self._reset_in = self.reset_lag
+            return
         self.holding[address] = value
         # A successful ModbusUnit FC06 call returns None, not the written word.
 
@@ -139,15 +155,177 @@ class CTS400Tests(unittest.IsolatedAsyncioTestCase):
             self.assertRaises(BoardError),
         ):
             await self.board.read()
-        for space, address, bad in (("I", 63, 5), ("H", 69, 0), ("H", 70, 2), ("H", 48, 3)):
+        self.assertFalse(self.unit.writes)
+
+    async def test_one_lost_reply_is_read_again_and_two_fail_the_poll(self):
+        good = await self.board.read()
+        read = self.unit.read_input_registers
+        for lost in (1, 2):
+            attempts = 0
+
+            async def lossy(address, count, *, lost=lost):
+                nonlocal attempts
+                if address == 91:  # Late in the poll: nothing read before it is kept.
+                    attempts += 1
+                    if attempts <= lost:
+                        raise ModbusProtocolError
+                return await read(address, count)
+
+            with (
+                self.subTest(lost=lost),
+                patch.object(self.unit, "read_input_registers", lossy),
+            ):
+                if lost == 1:
+                    self.assertEqual(await self.board.read(), good)
+                else:
+                    with self.assertRaisesRegex(BoardError, "Read I91"):
+                        await self.board.read()
+                self.assertEqual(attempts, 2)
+
+    async def test_second_attempt_does_not_wait_a_full_request_timeout(self):
+        async def dead(address, count):
+            self.unit.calls.append(("I", address, count))
+            if len(self.unit.calls) == 1:
+                raise TimeoutError
+            await asyncio.Event().wait()
+
+        with (
+            patch.object(self.unit, "read_input_registers", dead),
+            patch.object(cts400, "_RETRY_TIMEOUT", 0.05),
+            self.assertRaisesRegex(BoardError, "timed out"),
+        ):
+            await asyncio.wait_for(self.board.read(), 1)
+        self.assertEqual(len(self.unit.calls), 2)
+
+    async def test_out_of_range_value_removes_only_what_depends_on_it(self):
+        alarm = {"filter_change", "alarm", "alarm_status", "alarm_code_1", "alarm_code_2", "alarm_code_3"}
+        self.unit.holding[48] = 2
+        self.unit.inputs[47] = 600
+        good = await self.board.read()
+        for space, words, missing in (
+            ("I", {31: 1001}, {"humidity"}), ("I", {63: 5}, {"fan_level"}),
+            ("I", {110: 361}, {"filter_days_remaining"}),
+            ("H", {45: 49}, {"season_threshold"}), ("H", {48: 3}, {"co2"}),
+            ("H", {69: 0}, {"fan_level_setpoint"}), ("H", {70: 2}, {"running"}),
+            # A wrong reply must be neither an alarm nor an all-clear.
+            ("I", dict.fromkeys(range(49, 54), 0xFFFF), alarm),
+            ("I", {49: 7, 50: 0, 51: 0, 52: 0, 53: 0}, alarm),
+        ):
+            regs = self.unit.inputs if space == "I" else self.unit.holding
+            with self.subTest(words=words), patch.dict(regs, words):
+                self.assertEqual(
+                    await self.board.read(), {k: v for k, v in good.items() if k not in missing}
+                )
+
+    async def test_one_wrong_reply_is_read_again_and_goes_unnoticed(self):
+        good = await self.board.read()
+        for name, block, words in (
+            ("read_holding_registers", 69, [0, 0]),
+            ("read_input_registers", 49, [0xFFFF] * 5),
+        ):
+            read = getattr(self.unit, name)
+            wrong = [words]
+
+            async def once(address, count, block=block, read=read, wrong=wrong):
+                return wrong.pop() if address == block and wrong else await read(address, count)
+
+            with self.subTest(block=block), patch.object(self.unit, name, once):
+                self.assertEqual(await self.board.read(), good)
+                self.assertFalse(wrong)
+
+    async def test_one_word_everywhere_is_neither_an_alarm_nor_an_all_clear(self):
+        for word in (0, 0xFFFF):
+            for registers in (self.unit.inputs, self.unit.holding):
+                registers.update(dict.fromkeys(registers, word))
+            with self.subTest(word=word), self.assertRaisesRegex(BoardError, "outside their range"):
+                await self.board.read()
+
+    async def test_filter_reset_reads_pulses_once_and_confirms_the_interval(self):
+        # I50 stays set, as it may clear later. A 14-day interval is not on the UI's grid.
+        for interval, days, due in ((90, 0, 1), (14, 3, 0), (360, 360, 0)):
+            with self.subTest(interval=interval, days=days):
+                self.unit.holding[50] = interval
+                self.unit.inputs.update({49: due, 50: 1, 110: days})
+                self.unit.calls.clear()
+                self.assertIs(await self.board.reset_filter(), True)
+                self.assertEqual(self.unit.calls, [
+                    ("H", 50, 1), ("I", 110, 1), ("I", 49, 1), ("W", 51, 1),
+                    ("I", 110, 1), ("I", 49, 1),
+                ])
+
+    async def test_filter_reset_waits_for_days_and_flag_without_pulsing_again(self):
+        read = self.unit.read_input_registers
+
+        async def first_read_after_pulse_is_lost(address, count):
+            words = await read(address, count)
+            if self.unit.calls[-2][0] == "W":
+                raise ModbusProtocolError
+            return words
+
+        with (
+            patch.object(self.unit, "read_input_registers", first_read_after_pulse_is_lost),
+            patch.object(cts400, "_RESET_INTERVAL", 0.001),
+            patch.object(cts400, "_RESET_WINDOW", 0.1),
+        ):
+            for lag, confirmed in ((3, True), (math.inf, False)):
+                with self.subTest(lag=lag):
+                    self.unit.reset_lag = lag
+                    self.unit.inputs.update({49: 1, 110: 0})
+                    self.unit.calls.clear()
+                    self.assertIs(await self.board.reset_filter(), confirmed)
+                    self.assertEqual(self.unit.writes, [(51, 1)])
+                    self.assertGreaterEqual(self.unit.calls.count(("I", 110, 1)), 5)
+
+    async def test_filter_reset_refuses_bad_prerequisites_before_the_pulse(self):
+        for space, address, bad in (
+            ("H", 50, 0), ("H", 50, 361), ("I", 110, 361), ("I", 49, 2),
+        ):
             regs = self.unit.inputs if space == "I" else self.unit.holding
             with (
-                self.subTest(space=space, address=address),
+                self.subTest(address=address, bad=bad),
                 patch.dict(regs, {address: bad}),
-                self.assertRaisesRegex(BoardError, f"{space}{address}"),
+                self.assertRaisesRegex(BoardError, "no write attempted") as ctx,
             ):
-                await self.board.read()
+                await self.board.reset_filter()
+            self.assertIs(isinstance(ctx.exception, NoFilterIntervalError), bad == 0)
+            self.assertFalse(ctx.exception.write_attempted)
         self.assertFalse(self.unit.writes)
+
+    async def test_fan_command_waits_for_the_whole_filter_reset(self):
+        self.unit.reset_lag = 2
+        with patch.object(cts400, "_RESET_INTERVAL", 0.001):
+            reset = asyncio.create_task(self.board.reset_filter())
+            await asyncio.sleep(0)
+            await asyncio.gather(reset, self.board.set_fan_level(3))
+        self.assertIs(reset.result(), True)
+        calls = self.unit.calls
+        last_reset_read = max(i for i, c in enumerate(calls) if c == ("I", 49, 1))
+        self.assertLess(last_reset_read, calls.index(("H", 70, 1)))
+        self.assertEqual(self.unit.writes, [(51, 1), (69, 3)])
+
+    async def test_failure_says_whether_a_write_was_attempted(self):
+        async def hang(address, value):
+            await asyncio.Event().wait()
+
+        for method, written in (("read_holding_registers", False), ("write_register", True)):
+            for cancel in (False, True):
+                self.board.write_attempted = not written
+                with (
+                    self.subTest(method=method, cancel=cancel),
+                    patch.object(self.unit, method, hang),
+                    patch.object(cts400, "_TIMEOUT", 30 if cancel else 0.05),
+                ):
+                    request = asyncio.create_task(self.board.set_fan_level(4))
+                    if cancel:
+                        await asyncio.sleep(0.05)
+                        request.cancel()
+                        with self.assertRaises(asyncio.CancelledError):
+                            await request
+                    else:
+                        with self.assertRaises(BoardError) as ctx:
+                            await request
+                        self.assertIs(ctx.exception.write_attempted, written)
+                    self.assertIs(self.board.write_attempted, written)
 
     async def test_start_verifies_preset_before_run_and_checks_both_afterwards(self):
         self.unit.holding.update({69: 4, 70: 0})

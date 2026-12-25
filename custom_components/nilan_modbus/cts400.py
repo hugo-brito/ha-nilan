@@ -1,21 +1,29 @@
 """CTS400 / ES1077 register I/O. Addresses are direct, not one-based offsets.
 
-H51 filter reset is intentionally absent: it self-clears, ModbusUnit does not
-expose the FC06 echo, and an already-reset timer cannot prove a new pulse.
+H51 filter reset self-clears, so it is confirmed through I110 and I49 instead.
+The Modbus library rejects an FC06 reply that differs from the request, but a
+timer that was already full cannot prove a new pulse.
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Iterator
-from contextlib import asynccontextmanager, contextmanager
+import logging
+import math
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager, suppress
 from typing import Literal
 
 from modbus_connection import ModbusError, ModbusUnit
 
+_LOGGER = logging.getLogger(__name__)
 _TIMEOUT = 30.0  # One budget for waiting for the board AND completing the operation.
+_RETRY_TIMEOUT = 5.0  # For all of the second read, so a dead link is still reported soon.
+_RESET_WINDOW = 10.0  # How long a filter reset may take to show in I110 and I49.
+_RESET_INTERVAL = 1.0
 _MAX_COMMANDS = 10  # Includes the active command.
 _WRITE_VALUES = {
     45: range(50, 201, 5),   # Season threshold, tenths of a degree
     50: range(30, 361, 30),  # Filter interval, days (not the reset pulse)
+    51: range(1, 2),         # Filter reset pulse
     69: range(1, 5),         # Stored fan preset; 0 is not a preset
     70: range(2),            # 0 stop, 1 run
 }
@@ -27,6 +35,14 @@ class BoardError(Exception):
     An indeterminate write may already have taken effect. Read again rather
     than blindly retrying or attempting to undo it.
     """
+
+    def __init__(self, message: str, *, write_attempted: bool = False) -> None:
+        super().__init__(message)
+        self.write_attempted = write_attempted
+
+
+class NoFilterIntervalError(BoardError):
+    """H50 is 0, so a filter reset has no interval to return to."""
 
 
 class _ExchangeError(Exception):
@@ -52,6 +68,10 @@ def _bounded(register: str, word: int, low: int, high: int) -> int:
 
 def _temperature(word: int) -> float:
     return (word - 65536 if word & 0x8000 else word) / 10
+
+
+def _tenths(word: int) -> float:
+    return word / 10
 
 
 class _Exchange:
@@ -104,6 +124,10 @@ class _Exchange:
 class CTS400:
     """One board on a caller-owned ModbusUnit; no cached or optimistic state."""
 
+    # Whether the last command to end got as far as a write. A cancelled command
+    # raises CancelledError, which cannot carry this the way BoardError does.
+    write_attempted = False
+
     def __init__(self, unit: ModbusUnit) -> None:
         self._unit = unit
         self._lock = asyncio.Lock()
@@ -125,10 +149,11 @@ class CTS400:
                 detail += (
                     "; write outcome indeterminate" if io.write_attempted else "; no write attempted"
                 )
-            raise BoardError(detail) from exc
+            raise BoardError(detail, write_attempted=io.write_attempted) from exc
         finally:
             if command:
                 self._commands -= 1
+                self.write_attempted = io.write_attempted
 
     async def probe(self) -> None:
         """Check reachability and a valid H70, not a model ID or firmware version."""
@@ -136,45 +161,78 @@ class CTS400:
             await io.value("H", 70, 0, 1)
 
     async def read(self) -> dict[str, int | float | bool]:
-        """Read a fresh snapshot; never join blocks across unverified addresses."""
-        async with self._transaction() as io:
-            bypass, extract, supply, heater, t1, t2, t3, t4, rh = await io.words("I", 23, 9)
-            due, status, code1, code2, code3 = await io.words("I", 49, 5)
-            preset, run = await io.words("H", 69, 2)
+        """Read a fresh snapshot, once more if a reply is lost or makes no sense.
 
-            data: dict[str, int | float | bool] = {
-                "outdoor_temperature": _temperature(t1),
-                "supply_temperature": _temperature(t2),
-                "extract_temperature": _temperature(t3),
-                "exhaust_temperature": _temperature(t4),
-                "humidity": _bounded("I31", rh, 0, 1000) / 10,
-                "extract_fan": _bounded("I24", extract, 0, 1000) / 10,
-                "supply_fan": _bounded("I25", supply, 0, 1000) / 10,
-                # I26/I74 are status, including zero/off on a heaterless unit.
-                "after_heater_percent": _bounded("I26", heater, 0, 1000) / 10,
-                "fan_level": await io.value("I", 63, 0, 4),
-                "fan_level_setpoint": _bounded("H69", preset, 1, 4),
-                "filter_days_remaining": await io.value("I", 110, 0, 360),
+        If the second read still has one value outside its range, that value is left out.
+        """
+        async with self._transaction() as io:
+            try:
+                return await self._snapshot(io, odd_values=0)
+            except _ExchangeError as exc:
+                _LOGGER.debug("%s; reading the CTS400 once more", exc)
+            async with asyncio.timeout(_RETRY_TIMEOUT):
+                return await self._snapshot(io, odd_values=1)
+
+    async def _snapshot(
+        self, io: _Exchange, *, odd_values: int
+    ) -> dict[str, int | float | bool]:
+        """Read every block; never join blocks across unverified addresses."""
+        bypass, extract, supply, heater, t1, t2, t3, t4, rh = await io.words("I", 23, 9)
+        due, status, code1, code2, code3 = await io.words("I", 49, 5)
+        preset, run = await io.words("H", 69, 2)
+
+        ranged: tuple[
+            tuple[str, str, int, int, int, Callable[[int], int | float | bool]], ...
+        ] = (
+            ("humidity", "I31", rh, 0, 1000, _tenths),
+            ("extract_fan", "I24", extract, 0, 1000, _tenths),
+            ("supply_fan", "I25", supply, 0, 1000, _tenths),
+            # I26/I74 are status, including zero/off on a heaterless unit.
+            ("after_heater_percent", "I26", heater, 0, 1000, _tenths),
+            ("fan_level", "I63", await io.value("I", 63), 0, 4, int),
+            ("fan_level_setpoint", "H69", preset, 1, 4, int),
+            ("filter_days_remaining", "I110", await io.value("I", 110), 0, 360, int),
+            ("season_threshold", "H45", await io.value("H", 45), 50, 200, _tenths),
+            ("filter_interval", "H50", await io.value("H", 50), 0, 360, int),
+            ("bypass_open", "I23", bypass, 0, 1, bool),
+            ("filter_change", "I49", due, 0, 1, bool),
+            ("winter_mode", "I72", await io.value("I", 72), 0, 1, bool),
+            ("after_heating", "I74", await io.value("I", 74), 0, 1, bool),
+            ("deicing", "I91", await io.value("I", 91), 0, 1, bool),
+            ("running", "H70", run, 0, 1, bool),
+        )
+        data: dict[str, int | float | bool] = {}
+        for key, register, word, low, high, convert in ranged:
+            if low <= word <= high:
+                data[key] = convert(word)
+            else:
+                _LOGGER.debug("%s outside %s..%s; %s left out", register, low, high, key)
+        if len(ranged) - len(data) > odd_values:
+            # Several odd values mean the replies are wrong, such as all zeros, which
+            # would otherwise read as no alarm.
+            raise _ExchangeError("CTS400 readings are outside their range")
+
+        data |= {
+            "outdoor_temperature": _temperature(t1),
+            "supply_temperature": _temperature(t2),
+            "extract_temperature": _temperature(t3),
+            "exhaust_temperature": _temperature(t4),
+        }
+        if "filter_change" in data:
+            # Any alarm word is valid, so only I49 can show that this reply is wrong.
+            data |= {
                 "alarm_status": status,
                 "alarm_code_1": code1,
                 "alarm_code_2": code2,
                 "alarm_code_3": code3,
-                "season_threshold": await io.value("H", 45, 50, 200) / 10,
-                "filter_interval": await io.value("H", 50, 0, 360),
-                "bypass_open": bool(_bounded("I23", bypass, 0, 1)),
-                "filter_change": bool(_bounded("I49", due, 0, 1)),
-                "winter_mode": bool(await io.value("I", 72, 0, 1)),
-                "after_heating": bool(await io.value("I", 74, 0, 1)),
-                "deicing": bool(await io.value("I", 91, 0, 1)),
-                "running": bool(_bounded("H70", run, 0, 1)),
                 "alarm": status != 0,  # Codes can be nonzero even when idle.
             }
-            option = await io.value("H", 48, 0, 2)
-            if option == 1:
-                data["voc"] = await io.value("I", 48)
-            elif option == 2:
-                data["co2"] = await io.value("I", 47)
-            return data
+        option = await io.value("H", 48)
+        if option == 1:
+            data["voc"] = await io.value("I", 48)
+        elif option == 2:
+            data["co2"] = await io.value("I", 47)
+        return data
 
     async def set_fan_level(self, level: int) -> None:
         """Stop at 0, or verify a preset before starting. Never infer airflow."""
@@ -233,6 +291,33 @@ class CTS400:
             )
         # Zero is a valid existing H50, not an approved new interval.
         await self._set_setting(50, value, 0, 360)
+
+    async def reset_filter(self, settle_by: float = math.inf) -> bool:
+        """Pulse H51 once; return whether I110 and I49 then showed the reset.
+
+        If the timer was already full, True cannot prove that this pulse did it.
+        I50 is not checked, because it can clear later. settle_by is a loop time.
+        """
+        async with self._transaction(command=True) as io:
+            interval = await io.value("H", 50, 0, 360)
+            if interval == 0:
+                raise NoFilterIntervalError("H50 is 0; no write attempted")
+            await io.value("I", 110, 0, 360)
+            await io.value("I", 49, 0, 1)
+            await io.write(51, 1)
+            settle_by = min(settle_by, asyncio.get_running_loop().time() + _RESET_WINDOW)
+            with suppress(TimeoutError):
+                async with asyncio.timeout_at(settle_by):
+                    while True:
+                        # The write was acknowledged, so a lost read only costs time.
+                        with suppress(_ExchangeError):
+                            if (
+                                await io.value("I", 110) == interval
+                                and await io.value("I", 49) == 0
+                            ):
+                                return True
+                        await asyncio.sleep(_RESET_INTERVAL)
+            return False
 
     async def _set_setting(self, address: int, raw: int, low: int, high: int) -> None:
         async with self._transaction(command=True) as io:

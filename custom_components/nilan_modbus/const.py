@@ -9,7 +9,13 @@ from modbus_connection import ModbusSerialParams, ModbusTcpParams
 
 DOMAIN = "nilan_modbus"
 MODEL = "CTS400 (ES1077)"
-PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR, Platform.FAN, Platform.NUMBER)
+PLATFORMS = (
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.FAN,
+    Platform.NUMBER,
+    Platform.BUTTON,
+)
 
 CONF_TRANSPORT = "transport"
 CONF_UNIT_ID = "unit_id"
