@@ -6,9 +6,9 @@ The reference hardware is a Comfort 250 Top, controller firmware 1.0, using a Wa
 
 ## Installation and setup
 
-Use the [Marketplace install link](https://my.home-assistant.io/redirect/marketplace_repository/?owner=hugo-brito&repository=ha-nilan-modbus&category=integration) or add the repository manually:
+Use the [Marketplace install link](https://my.home-assistant.io/redirect/marketplace_repository/?owner=hugo-brito&repository=ha-nilan&category=integration) or add the repository manually:
 
-1. On Home Assistant 2026.12.2 or newer, open **Settings > Marketplace > Add from link**. Connect GitHub if prompted and enter `https://github.com/hugo-brito/ha-nilan-modbus`.
+1. On Home Assistant 2026.12.2 or newer, open **Settings > Marketplace > Add from link**. Connect GitHub if prompted and enter `https://github.com/hugo-brito/ha-nilan`.
 2. Install the integration, then choose **Settings > Devices & services > Add integration > Nilan CTS400 (ES1077)**.
 3. Confirm the controller model from its label. A reply to a Modbus read proves the endpoint is reachable, not which controller is attached. For a TCP gateway, enter its local address, TCP port and unit ID; use Modbus TCP, not raw serial forwarding. For a directly attached RS485 adapter, select its serial device in HA. The serial connection uses Modbus RTU at 19200 baud, 8E1. The reference controller uses unit ID 30.
 
