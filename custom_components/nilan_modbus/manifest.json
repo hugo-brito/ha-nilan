@@ -10,5 +10,5 @@
   "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/hugo-brito/ha-nilan-modbus/issues",
-  "version": "0.2.0"
+  "version": "0.2.26360.1"
 }
