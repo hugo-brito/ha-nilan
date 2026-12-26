@@ -123,9 +123,15 @@ Rules:
 - Action tiles define their action once and set `icon_tap_action: none`. On **Set speed**, a tap
   on the icon would otherwise stop the unit.
 - The timer tiles block the timer's own dialog, because it can pause the timer.
-- The humidity colors are a rough guide for a home: green from 35 to 55 %, yellow to 65 %, red above,
-  and blue below 35 %. They aren't limits of the unit. Nilan documents only a default for low humidity,
-  30 %.
+- The humidity colors show how the unit reacts. Blue: it slows down. Green: it runs as set. Red: it speeds
+  up. Yellow: once faster, it stays faster until humidity is below this.
+  - Blue is below 30 %, which Nilan documents as the factory setting.
+  - Nilan doesn't document what counts as high. On the reference unit it is 10 points above the average of
+    the last 24 hours, and it slows down again 5 points above that average or after 60 minutes. These rules
+    explain 98 % of 49,000 minutes at speed 2 over five weeks.
+  - The average comes from Home Assistant's statistics. Without them there is no yellow or red.
+  - The page is generated again every hour to move the colors. Home Assistant only rebuilds it when a whole
+    point has changed.
 - Texts say only what Nilan documents or what the reference unit showed, and say which.
 - Explanations are in cards without templates; otherwise an open one closes on every update.
 - State conditions instead of templates where possible.

@@ -6,6 +6,7 @@ import {
   BASE, PLAIN, addUnit, call, login, onboard, poll, removeUnit, restart, until,
 } from "./home-assistant.mjs";
 import { Dashboard, addUser, closeBrowser, openBrowser } from "./page.mjs";
+import { addPast } from "./past.mjs";
 import { answerAfter, connect, disconnect, units } from "./simulator.mjs";
 
 const COMPONENT = "/config/custom_components/nilan_modbus";
@@ -206,6 +207,17 @@ if (process.env.MODE !== "subset") {
     await phone.expect(["Change every 120d"]);
     await writes([[50, 90]], () => press("minus"));
     await phone.expect(["Change every 90d"]);
+  });
+
+  test("the humidity colors follow the average of the last day", async () => {
+    const colors = () => phone.page.locator("hui-gauge-card").evaluateAll((cards) =>
+      cards.map((card) => card._config).find(({ name }) => name === "Humidity").segments.map(({ from }) => from));
+    await addPast(wide); // Averages about 40 %.
+    await phone.goto(PATH);
+    await phone.expect(NORMAL);
+    const [blue, green, yellow, red] = await colors();
+    assert.deepEqual([blue, green, red - yellow], [0, 30, 5]);
+    assert.ok(red >= 48 && red <= 52, `red starts at ${red}`);
   });
 
   test("season threshold", async () => {

@@ -388,7 +388,43 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
       TEMPERATURES.map(([key, name, color]) => e[key] && tile(e[key], name, undefined, { color }))
     );
 
-  const air = (e) => {
+  /**
+   * How the unit reacts to humidity, seen in five weeks of readings of the reference unit: it slows
+   * down at 30 %, speeds up 10 points above the average of the last 24 hours, and stays faster until
+   * 5 points above it. Nilan documents only the 30 %, as the factory setting.
+   */
+  const humidityColors = (average) => {
+    const low = 30;
+    const colors = [
+      { from: 0, color: "var(--info-color)" },
+      { from: low, color: "var(--success-color)" },
+    ];
+    if (average !== undefined) {
+      colors.push(
+        { from: Math.max(low, Math.round(average + 5)), color: "var(--warning-color)" },
+        { from: Math.max(low, Math.round(average + 10)), color: "var(--error-color)" }
+      );
+    }
+    // In very dry air limits can meet. The last one wins.
+    return colors.filter(({ from }, i) => i === colors.length - 1 || colors[i + 1].from > from);
+  };
+
+  /** Average humidity of the last 24 hours, or undefined without statistics. */
+  const averageHumidity = async (hass, entity) => {
+    try {
+      const { mean } = await hass.callWS({
+        type: "recorder/statistic_during_period",
+        statistic_id: entity,
+        types: ["mean"],
+        rolling_window: { duration: { hours: 24 } },
+      });
+      return typeof mean === "number" ? mean : undefined;
+    } catch (error) {
+      return undefined; // The page works without the colors for high humidity.
+    }
+  };
+
+  const air = (e, average) => {
     const humidity = e["sensor.humidity"];
     const unread = ["unavailable", "unknown"];
     const reading = (key, name, icon) => e[key] && tile(e[key], name, icon);
@@ -402,7 +438,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
           min: 20,
           max: 80,
           needle: true,
-          severity: { green: 35, yellow: 55, red: 65 }, // A rough guide, not a limit of the unit.
+          segments: humidityColors(average),
         }),
       humidity && when([is(humidity, unread)], tile(humidity, "Humidity", "mdi:water-percent"), HALF_ROW),
       humidity && {
@@ -417,6 +453,14 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
       reading("sensor.extract_fan", "Extract fan", "mdi:home-export-outline"),
       reading("sensor.co2", "CO2", "mdi:molecule-co2"),
       reading("sensor.voc", "VOC", "mdi:air-filter"),
+      humidity &&
+        text(
+          details(
+            "About the humidity colors",
+            "They show how the unit reacts. **Blue:** it slows down, because the air is dry. **Green:** it runs at the speed you set. **Red:** it speeds up, because the air is humid. **Yellow:** once it runs faster, it stays faster until humidity is below this.",
+            "Dry is below 30 %, Nilan's factory setting. Humid is 10 points above the average of the last 24 hours, so yellow and red move with your home. That comes from five weeks of readings of one unit; yours can be set differently."
+          )
+        ),
     ]);
   };
 
@@ -548,11 +592,23 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
   const NO_UNIT =
     "**No Nilan CTS400 found.** Add or enable it under [Settings > Devices & services](/config/integrations/dashboard), then open this page again. It doesn't work with other Nilan integrations.";
 
+  const HOUR = 60 * 60 * 1000;
+  const generated = new Map(); // When each unit's page was last generated.
+
   /** One unit. The dashboard strategy has checked the options. */
   class NilanViewStrategy extends HTMLElement {
+    /** Also once an hour, to move the humidity colors. Home Assistant keeps a page that is the same. */
+    static shouldRegenerate({ device }, before, now) {
+      const due = Date.now() - generated.get(device) >= HOUR;
+      if (due) generated.set(device, Date.now());
+      return due || ["entities", "devices"].some((registry) => before[registry] !== now[registry]);
+    }
+
     static async generate({ device, boost, problems = [] }, hass) {
       const e = findEntities(hass, device);
       if (!Object.keys(e).length) return message(NO_UNIT);
+      generated.set(device, Date.now());
+      const average = e["sensor.humidity"] && (await averageHumidity(hass, e["sensor.humidity"]));
       return {
         type: "sections",
         max_columns: 3,
@@ -566,7 +622,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
           attention(e),
           control(e, boost),
           temperatures(e),
-          air(e),
+          air(e, average),
           modes(e),
           filterAndAlarm(e),
           history(e),
