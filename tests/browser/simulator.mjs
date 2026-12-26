@@ -55,6 +55,10 @@ const reply = (unit, code, address, value, request) => {
   return body;
 };
 
+/** How long a unit takes to answer. A real one needs a moment, and a person can tap again. */
+let delay = 0;
+export const answerAfter = (milliseconds) => { delay = milliseconds; };
+
 const sockets = new Set();
 const server = net.createServer((socket) => {
   sockets.add(socket);
@@ -66,9 +70,11 @@ const server = net.createServer((socket) => {
       const header = Buffer.from(data.subarray(0, 7));
       const request = Buffer.from(data.subarray(7, 12));
       data = data.subarray(12);
-      const body = reply(units[header[6]], request[0], request.readUInt16BE(1), request.readUInt16BE(3), request);
-      header.writeUInt16BE(body.length + 1, 4);
-      socket.write(Buffer.concat([header, body]));
+      setTimeout(() => {
+        const body = reply(units[header[6]], request[0], request.readUInt16BE(1), request.readUInt16BE(3), request);
+        header.writeUInt16BE(body.length + 1, 4);
+        if (socket.writable) socket.write(Buffer.concat([header, body]));
+      }, delay);
     }
   });
 });

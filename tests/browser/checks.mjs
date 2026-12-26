@@ -6,7 +6,7 @@ import {
   BASE, PLAIN, addUnit, call, login, onboard, poll, removeUnit, restart, until,
 } from "./home-assistant.mjs";
 import { Dashboard, addUser, closeBrowser, openBrowser } from "./page.mjs";
-import { connect, disconnect, units } from "./simulator.mjs";
+import { answerAfter, connect, disconnect, units } from "./simulator.mjs";
 
 const COMPONENT = "/config/custom_components/nilan_modbus";
 const PATH = "/dashboard-ventilation";
@@ -167,6 +167,23 @@ if (process.env.MODE !== "subset") {
     await writes([[70, 0]], () => speed("Off"));
     await writes([[69, 2], [70, 1]], () => speed("Speed 2"));
     await phone.expect(["2 Running now"]);
+  });
+
+  test("quick taps on Lower never stop a unit that answers slowly", async () => {
+    answerAfter(40);
+    try {
+      for (const [from, taps] of [[2, 2], [4, 5]]) {
+        await enter({ input: { 63: from }, holding: { 69: from } });
+        await phone.expect([`${from} Running now`]);
+        for (let i = 0; i < taps; i += 1) await phone.tap("Lower");
+        await phone.expect([`${from - 1} Running now`]);
+        await phone.settle();
+        await poll();
+        assert.ok(unit.writes.every(([address]) => address === 69), JSON.stringify(unit.writes));
+      }
+    } finally {
+      answerAfter(0);
+    }
   });
 
   test("tiles with a setting open nothing and change nothing", async () => {
