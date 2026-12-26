@@ -1,6 +1,7 @@
 {
   "domain": "nilan_modbus",
   "name": "Nilan CTS400 (ES1077)",
+  "after_dependencies": ["frontend", "http"],
   "categories": ["climate.fans_ventilation"],
   "codeowners": ["@hugo-brito"],
   "config_flow": true,
@@ -10,5 +11,5 @@
   "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/hugo-brito/ha-nilan/issues",
-  "version": "0.2.26360.1"
+  "version": "0.3.0"
 }

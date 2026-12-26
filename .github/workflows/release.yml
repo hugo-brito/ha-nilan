@@ -51,6 +51,14 @@ jobs:
             exit 0
           fi
 
+          # Tags of betas contain a letter after the v.
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*[a-z]*' || true)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run && -n "$last" ]] &&
+             git diff --quiet "$last" HEAD -- custom_components; then
+            echo "Nothing under custom_components changed since $last; publishing nothing."
+            exit 0
+          fi
+
           manifest=custom_components/nilan_modbus/manifest.json
           version=$(python3 -B tools/bump_version.py)
           tag="v$version"

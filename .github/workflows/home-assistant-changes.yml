@@ -1,0 +1,44 @@
+name: Home Assistant changes
+
+# A red run means that a new Home Assistant breaks something. It never blocks a release.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Home Assistant ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [stable, beta]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run board and Home Assistant simulator tests
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          podman run --rm --network none --read-only --tmpfs /tmp:rw,size=128m \
+            -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint python \
+            "ghcr.io/home-assistant/home-assistant:$VERSION" \
+            -B -m unittest discover -s tests -v
+      - name: Check the dashboard in a browser with simulated units
+        if: ${{ !cancelled() }}
+        env:
+          VERSION: ${{ matrix.version }}
+          FAILURES: ${{ runner.temp }}/failures
+        run: sh tests/browser/run.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: failures-${{ matrix.version }}
+          path: ${{ runner.temp }}/failures
+          if-no-files-found: ignore

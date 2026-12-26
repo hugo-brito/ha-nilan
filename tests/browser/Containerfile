@@ -1,0 +1,7 @@
+# Chromium and Playwright for the dashboard checks. run.sh mounts the checks in /checks/src.
+FROM docker.io/library/node:22.23.3-bookworm-slim
+ENV PLAYWRIGHT_BROWSERS_PATH=/browsers
+WORKDIR /checks
+RUN npm install --no-fund --no-audit playwright@1.66.1 \
+ && npx playwright install --with-deps --only-shell chromium \
+ && rm -rf /var/lib/apt/lists/* /root/.npm

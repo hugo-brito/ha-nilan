@@ -1,0 +1,35 @@
+# Disposable Home Assistant for the browser checks. No default_config, which adds discovery and cloud.
+homeassistant:
+  name: Home
+  time_zone: UTC
+  country: DK
+  currency: EUR
+  unit_system: metric
+frontend:
+config:
+history:
+recorder:
+  commit_interval: 1
+person:
+lovelace:
+  dashboards:
+    yaml-boost:
+      mode: yaml
+      title: YAML
+      filename: boost.yaml
+
+# Only shows the three states of a boost. It never touches the unit, unlike a real one.
+input_select:
+  test_boost_preset:
+    options: [none, "1", "2", "3"]
+timer:
+  test_boost:
+    duration: "00:15:00"
+script:
+  test_boost:
+    sequence:
+      - action: input_select.select_option
+        target: {entity_id: input_select.test_boost_preset}
+        data: {option: "2"}
+      - action: timer.start
+        target: {entity_id: timer.test_boost}
