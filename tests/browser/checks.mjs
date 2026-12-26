@@ -1,13 +1,13 @@
 /** The dashboard in a real browser. Started by run.sh, which explains the options. */
 import assert from "node:assert/strict";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { after, test } from "node:test";
 import {
-  BASE, PLAIN, addUnit, call, login, onboard, poll, removeUnit, restart, until,
+  BASE, PLAIN, addUnit, call, findUnit, login, onboard, poll, removeUnit, restart, until,
 } from "./home-assistant.mjs";
 import { Dashboard, addUser, closeBrowser, openBrowser } from "./page.mjs";
 import { addPast } from "./past.mjs";
-import { answerAfter, connect, disconnect, units } from "./simulator.mjs";
+import { PORT, answerAfter, connect, disconnect, units } from "./simulator.mjs";
 
 const COMPONENT = "/config/custom_components/nilan_modbus";
 const PATH = "/dashboard-ventilation";
@@ -245,7 +245,8 @@ if (process.env.MODE !== "subset") {
         await phone.expect([question]);
         await answer("OK");
       });
-      await phone.expect(["Filters due in 90d", "Alarm OK"], ["Time to change the filters"]);
+      // A closing dialog goes back in the history, which would undo opening the next page.
+      await phone.expect(["Filters due in 90d", "Alarm OK"], ["Time to change the filters", question]);
     }
   });
 
@@ -280,7 +281,23 @@ if (process.env.MODE !== "subset") {
     await enter({});
     // The other unit has a CO2 sensor and runs at speed 1.
     units[31].set({ input: { 63: 1 }, holding: { 48: 2, 69: 1 } });
-    entries.push(await addUnit(31));
+    // Added in the browser, because the last screen of the setup points to the dashboard.
+    const setup = await Dashboard.open(admin, 1440);
+    setup.page.removeAllListeners("console"); // The logos of other integrations can't load here.
+    await setup.goto("/config/integrations/dashboard/add?domain=nilan_modbus");
+    await setup.page.getByRole("button", { name: "OK" }).click();
+    await setup.expect(["Confirm the controller"]);
+    await setup.page.getByText("I have confirmed this is a Nilan CTS400").click();
+    await setup.page.getByRole("button", { name: "Submit" }).click();
+    await setup.expect(["Connect over Modbus TCP"]);
+    // The host, the port and the unit ID.
+    const fields = setup.page.locator("ha-form input");
+    for (const [index, value] of ["127.0.0.1", String(PORT), "31"].entries()) await fields.nth(index).fill(value);
+    await setup.page.getByRole("button", { name: "Submit" }).click();
+    await setup.expect(["Your unit is ready.", "Want a ready-made dashboard?", "Settings > Dashboards > Add dashboard"], ["**"]);
+    if (existsSync("/out")) await setup.page.screenshot({ path: "/out/setup-finished.png" });
+    await setup.page.close();
+    entries.push(await findUnit(31));
     for (const dashboard of [phone, wide]) {
       await dashboard.goto(PATH);
       await dashboard.expect(["Nilan CTS400 (unit 30)", "Nilan CTS400 (unit 31)", ...NORMAL], ["CO2"]);

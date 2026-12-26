@@ -38,6 +38,9 @@
     },
     "abort": {
       "already_configured": "This endpoint and Modbus unit ID are already configured."
+    },
+    "create_entry": {
+      "default": "Your unit is ready.\n\n**Want a ready-made dashboard?** When you're done here, reload the page. Then open **Settings > Dashboards > Add dashboard** and choose **Nilan CTS400** under **Community dashboards**."
     }
   },
   "selector": {
