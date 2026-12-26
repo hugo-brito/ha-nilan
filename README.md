@@ -35,7 +35,7 @@ The integration comes with a dashboard for the unit: speed, temperatures, humidi
 
 The pictures show a simulated unit with invented values.
 
-1. After adding your first unit, **reload the page** in your browser, or restart the app.
+1. After adding your first unit, or updating from a version without the dashboard, **reload the page** in your browser, or restart the app.
 2. Open **Settings > Dashboards > Add dashboard** and choose **Nilan CTS400** under **Community dashboards**.
 
 It finds the unit by itself, also after you rename its entities. With more units, each gets its own tab, named after its device. The page is in English only.
@@ -49,19 +49,20 @@ A banner appears when the filters are due or the unit reports an alarm. Changing
 Open the dashboard and choose **Edit dashboard**. Both options are optional.
 
 ```yaml
-strategy:
-  type: custom:nilan-cts400
-  device: 0123456789abcdef
-  boost:
-    script: script.my_boost
-    timer: timer.my_boost
-    preset: input_select.my_boost_preset
+type: custom:nilan-cts400
+device: 0123456789abcdef
+boost:
+  script: script.my_boost
+  timer: timer.my_boost
+  preset: input_select.my_boost_preset
 ```
 
 - `device` shows one unit only. The ID is at the end of the address of the device's page.
 - `boost` adds buttons for a boost that you built yourself. The script starts it. The preset is `none` when no boost is active, and otherwise the speed to return to: `1`, `2` or `3`. Canceling the timer must end the boost and restore that speed.
 
-**Take control** turns the page into a normal dashboard that you can edit. It then no longer changes with updates.
+In a dashboard file of your own (YAML mode), put these lines under `strategy:`.
+
+**Take control**, in the menu of the same dialog, turns the page into a normal dashboard that you can edit. It then no longer changes with updates.
 
 ### If the dashboard doesn't load
 
