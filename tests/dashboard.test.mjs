@@ -194,6 +194,12 @@ test("buttons act once, on this unit, and resets ask first", async () => {
   }
 });
 
+test("the humidity gauge has its colors", async () => {
+  const [view] = await generate(home(unit("a", "Unit")));
+  const gauge = walk(view).find(({ type, name }) => type === "gauge" && name === "Humidity");
+  assert.deepEqual([gauge.min, gauge.max, gauge.severity], [20, 80, { green: 35, yellow: 55, red: 65 }]);
+});
+
 test("open explanations stay open: only the alarm codes mix details and templates", async () => {
   const [view] = await generate(home(unit("a", "Unit")), { boost: BOOST });
   const mixed = walk(view).filter(({ content }) => content && content.includes("<details>") && content.includes("{{"));

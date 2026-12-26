@@ -123,6 +123,9 @@ Rules:
 - Action tiles define their action once and set `icon_tap_action: none`. On **Set speed**, a tap
   on the icon would otherwise stop the unit.
 - The timer tiles block the timer's own dialog, because it can pause the timer.
+- The humidity colors are a rough guide for a home: green from 35 to 55 %, yellow to 65 %, red above,
+  and blue below 35 %. They aren't limits of the unit. Nilan documents only a default for low humidity,
+  30 %.
 - Texts say only what Nilan documents or what the reference unit showed, and say which.
 - Explanations are in cards without templates; otherwise an open one closes on every update.
 - State conditions instead of templates where possible.
