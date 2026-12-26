@@ -399,9 +399,10 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
           type: "gauge",
           entity: humidity,
           name: "Humidity",
-          min: 0,
-          max: 100,
+          min: 20,
+          max: 80,
           needle: true,
+          severity: { green: 35, yellow: 55, red: 65 }, // A rough guide, not a limit of the unit.
         }),
       humidity && when([is(humidity, unread)], tile(humidity, "Humidity", "mdi:water-percent"), HALF_ROW),
       humidity && {
