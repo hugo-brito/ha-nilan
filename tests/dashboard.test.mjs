@@ -25,12 +25,13 @@ const KEYS = {
 const BOOST = { script: "script.up", timer: "timer.up", preset: "input_select.up" };
 
 /** Load the file as a browser would, `times` times. */
-const load = (times = 1) => {
+const load = (times = 1, clock = Date) => {
   const elements = new Map();
   const window = {};
   const context = vm.createContext({
     window,
     HTMLElement: class {},
+    Date: clock,
     customElements: {
       get: (name) => elements.get(name),
       define: (name, element) => {
@@ -194,12 +195,33 @@ test("buttons act once, on this unit, and resets ask first", async () => {
   }
 });
 
-test("the humidity gauge has its colors", async () => {
-  const [view] = await generate(home(unit("a", "Unit")));
-  const gauge = walk(view).find(({ type, name }) => type === "gauge" && name === "Humidity");
-  assert.deepEqual([gauge.min, gauge.max, gauge.severity], [20, 80, { green: 35, yellow: 55, red: 65 }]);
+test("the humidity colors follow the unit", async () => {
+  const starts = async (mean) => {
+    const callWS = async () => {
+      if (mean === undefined) throw new Error("no recorder");
+      return { mean };
+    };
+    const [view] = await generate({ ...home(unit("a", "Unit")), callWS });
+    return walk(view).find(({ type, name }) => type === "gauge" && name === "Humidity")
+      .segments.map(({ from, color }) => `${from} ${color.slice(6, -7)}`);
+  };
+  assert.deepEqual(await starts(34.6), ["0 info", "30 success", "40 warning", "45 error"]);
+  assert.deepEqual(await starts(22.1), ["0 info", "30 warning", "32 error"]);
+  assert.deepEqual(await starts(18), ["0 info", "30 error"]);
+  for (const missing of [undefined, null]) assert.deepEqual(await starts(missing), ["0 info", "30 success"]);
 });
 
+test("the page is generated again every hour and when the unit changes", async () => {
+  const clock = { time: 0, now: () => clock.time };
+  const { elements } = load(1, clock);
+  const view = elements.get("ll-strategy-view-nilan-cts400");
+  const hass = home(unit("a", "Unit"));
+  const due = (after = hass) => view.shouldRegenerate({ device: "a" }, hass, after);
+  await view.generate({ device: "a" }, hass);
+  assert.deepEqual([due(), due({ ...hass, entities: {} })], [false, true]);
+  clock.time = 60 * 60 * 1000;
+  assert.deepEqual([due(), due()], [true, false]);
+});
 test("open explanations stay open: only the alarm codes mix details and templates", async () => {
   const [view] = await generate(home(unit("a", "Unit")), { boost: BOOST });
   const mixed = walk(view).filter(({ content }) => content && content.includes("<details>") && content.includes("{{"));

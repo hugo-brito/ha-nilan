@@ -40,7 +40,7 @@ The pictures show a simulated unit with invented values.
 
 It finds the unit by itself, also after you rename its entities. With more units, each gets its own tab, named after its device. The page is in English only.
 
-The colors of the humidity gauge are a rough guide for a home, not limits of the unit: green is 35 to 55 %.
+The colors of the humidity gauge show how the unit reacts: blue means it slows down because the air is dry, red means it speeds up because the air is humid. The limits come from readings of one unit, so yours can differ.
 
 A banner appears when the filters are due or the unit reports an alarm. Changing the filters? Follow the banner, then confirm on the page.
 
