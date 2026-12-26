@@ -319,14 +319,23 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
     return parts.length ? text(parts.join("\n\n")) : null;
   };
 
-  /** At speed 1, Lower stops the unit. Ask, because a double tap at speed 2 gets there too. */
+  /**
+   * Lower must not stop the unit by accident. At speed 1 it asks. Above that it names the next
+   * speed, so a second tap before the unit has answered asks for the same speed again.
+   */
   const lowerButton = (fan, setpoint, running) => {
-    const lower = (extra) => button(fan, "Lower", "mdi:fan-chevron-down", "fan.decrease_speed", fan, extra);
-    if (!setpoint || !running) return [lower()];
+    const lower = (action, extra) =>
+      button(fan, "Lower", "mdi:fan-chevron-down", action, fan, extra);
+    const step = "fan.decrease_speed";
+    if (!setpoint || !running) return [lower(step)];
+    const at = (speed, card) => when([is(running, "on"), is(setpoint, speed)], card, HALF_ROW);
     const ask = { confirmation: { text: "This is the lowest speed. Do you want to stop the unit?" } };
     return [
-      when([any(isNot(setpoint, "1"), isNot(running, "on"))], lower(), HALF_ROW),
-      when([is(setpoint, "1"), is(running, "on")], lower(ask), HALF_ROW),
+      at("1", lower(step, ask)),
+      ...["2", "3", "4"].map((speed) =>
+        at(speed, lower("fan.set_percentage", { data: { percentage: (speed - 1) * 25 } }))
+      ),
+      when([any(isNot(running, "on"), isNot(setpoint, LEVELS))], lower(step), HALF_ROW),
     ];
   };
 
@@ -492,7 +501,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
         text(
           details(
             "About the filter timer",
-            `The unit counts down the days and then reminds you. To change the interval, open the unit's [device page](/config/devices/device/${device}). That changes the days left at once.`,
+            `The unit counts down the days and then reminds you. An administrator can change the interval on the unit's [device page](/config/devices/device/${device}). That changes the days left at once.`,
             "A reset only restarts the timer; it can't tell whether the filters were replaced. It can take 20 seconds, and an error shows if the unit doesn't confirm it."
           )
         ),

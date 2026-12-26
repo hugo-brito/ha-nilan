@@ -92,7 +92,7 @@ test("one unit uses every entity it should, and only its own", async () => {
   assert.equal(view.path, "unit-a");
   assert.equal(view.title, undefined);
   const expected = Object.entries(KEYS).flatMap(([domain, keys]) => keys.map((key) => `${domain}.a_x${key}`));
-  const actions = ["fan.decrease_speed", "fan.increase_speed", "button.press"];
+  const actions = ["fan.decrease_speed", "fan.increase_speed", "fan.set_percentage", "button.press"];
   assert.deepEqual([...entityIds(view)].filter((id) => !actions.includes(id)).sort(), expected.sort());
 });
 
@@ -182,7 +182,7 @@ test("wrong options are explained and never repeated", async () => {
 test("buttons act once, on this unit, and resets ask first", async () => {
   const [view] = await generate(home(unit("a", "Unit")), { boost: BOOST });
   const actions = walk(view).filter(({ action }) => action === "perform-action");
-  assert.equal(actions.length, 7); // Lower twice, one of them with a question.
+  assert.equal(actions.length, 10); // Five of them are Lower, for each speed and for a stopped unit.
   for (const { perform_action: name, target, confirmation } of actions) {
     if (name.startsWith("fan.")) assert.equal(target.entity_id, "fan.a_xventilation");
     if (name !== "fan.decrease_speed") assert.equal(Boolean(confirmation), name === "button.press");

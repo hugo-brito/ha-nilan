@@ -117,7 +117,9 @@ Rules:
   undone, so it is done on the device page.
 - **Set speed**, **Season threshold** and the interval don't open Home Assistant's dialog. On a phone,
   the swipe that closes it also moves its slider.
-- **Lower** asks first at speed 1, because it stops the unit and a double tap at speed 2 gets there.
+- **Lower** asks first at speed 1, because it stops the unit. At speeds 2 to 4 it asks for the next
+  speed by name: the unit takes a moment to answer, and a double tap would otherwise stop it. The
+  price: if someone stopped the unit elsewhere within the last minute, **Lower** starts it again.
 - Action tiles define their action once and set `icon_tap_action: none`. On **Set speed**, a tap
   on the icon would otherwise stop the unit.
 - The timer tiles block the timer's own dialog, because it can pause the timer.
@@ -130,7 +132,7 @@ Rules:
 - Names go into plain card fields, never into templates. The IDs in `boost` must match their
   domain and `[a-z0-9_]`.
 - No network requests, no storage.
-- The page calls only `fan.increase_speed` and `fan.decrease_speed`, `button.press` on the reset
+- The page calls only `fan.increase_speed`, `fan.decrease_speed` and `fan.set_percentage`, `button.press` on the reset
   button, `script.turn_on` on the configured script and `timer.cancel` on the configured timer. The speed and number
   tiles use Home Assistant's own controls.
 - Anyone who can open the page can control the unit. The README says so.
