@@ -68,6 +68,10 @@ export const addUnit = async (id) => {
   return entry.result;
 };
 
+/** The config entry of a unit that was added in the browser. */
+export const findUnit = async (id) =>
+  (await api("GET", "/api/config/config_entries/entry?domain=nilan_modbus")).find(({ title }) => title.endsWith(`unit ${id})`));
+
 export const removeUnit = (entry) => api("DELETE", `/api/config/config_entries/entry/${entry.entry_id}`);
 
 /** Read the unit now instead of at the next minute. */

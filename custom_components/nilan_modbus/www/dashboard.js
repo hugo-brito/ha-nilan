@@ -372,7 +372,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
         )
       )
     );
-    return section(heading("Control", "mdi:hvac"), fan || level ? cards : []);
+    return section(heading("Control", "mdi:fan"), fan || level ? cards : []);
   };
 
   const TEMPERATURES = [
@@ -656,7 +656,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
     }
 
     static getCreateSuggestions() {
-      return { title: "Ventilation", icon: "mdi:hvac" };
+      return { title: "Ventilation", icon: "mdi:fan" };
     }
   }
   // The file can be loaded twice, and defining an element twice throws.
