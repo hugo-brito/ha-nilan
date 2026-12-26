@@ -105,7 +105,7 @@ test("each missing entity leaves a working page that doesn't name it", async () 
       assert.ok(!page.includes("undefined"), key);
       view.sections.forEach(({ cards }) => assert.ok(cards.length > (cards[0].type === "heading" ? 1 : 0), key));
       const blind = ["alarm_status", "filter_change"].includes(key);
-      assert.equal(page.includes("Alarms can't be shown"), blind, key);
+      assert.equal(page.includes("Alarms can't be fully shown"), blind, key);
     }
   }
 });
@@ -153,7 +153,8 @@ test("boost shows only what the owner configured", async () => {
   const [without] = await generate(home(unit("a", "Unit")));
   assert.ok(!/boost/i.test(JSON.stringify(without)));
   const [view] = await generate(home(unit("a", "Unit")), { boost: BOOST });
-  assert.equal(named(view, "Boost").tap_action.perform_action, "script.up");
+  const start = named(view, "Boost").tap_action;
+  assert.deepEqual([start.perform_action, start.target.entity_id], ["script.turn_on", "script.up"]);
   const end = named(view, "End boost");
   assert.deepEqual([end.tap_action.perform_action, end.tap_action.target.entity_id], ["timer.cancel", "timer.up"]);
   for (const name of ["End boost", "Time left"]) assert.equal(named(view, name).hold_action.action, "none");
@@ -181,14 +182,16 @@ test("wrong options are explained and never repeated", async () => {
 test("buttons act once, on this unit, and resets ask first", async () => {
   const [view] = await generate(home(unit("a", "Unit")), { boost: BOOST });
   const actions = walk(view).filter(({ action }) => action === "perform-action");
-  assert.equal(actions.length, 6);
+  assert.equal(actions.length, 7); // Lower twice, one of them with a question.
   for (const { perform_action: name, target, confirmation } of actions) {
     if (name.startsWith("fan.")) assert.equal(target.entity_id, "fan.a_xventilation");
-    assert.equal(Boolean(confirmation), name === "button.press");
+    if (name !== "fan.decrease_speed") assert.equal(Boolean(confirmation), name === "button.press");
   }
   const tiles = walk(view).filter((node) => node.type === "tile" && (node.tap_action || node.features));
-  const controls = tiles.filter(({ name }) => name !== "Season threshold");
-  controls.forEach((node) => assert.equal(node.icon_tap_action.action, "none", node.name));
+  tiles.forEach((node) => assert.equal(node.icon_tap_action.action, "none", node.name));
+  for (const name of ["Set speed", "Season threshold", "Change every"]) {
+    assert.equal(named(view, name).tap_action.action, "none", `${name} opens a dialog with a slider`);
+  }
 });
 
 test("open explanations stay open: only the alarm codes mix details and templates", async () => {

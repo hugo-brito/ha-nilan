@@ -16,7 +16,7 @@ const unit = units[30];
 // "oost" stands for Boost and boost, which nobody configured here.
 const NOTICES = [
   "Ventilation alarm", "Time to change the filters", "Checking the alarm", "Alarm status unavailable",
-  "Alarms can't be shown", "Current level unavailable", "Control unavailable", "Unavailable",
+  "Alarms can't be fully shown", "Current level unavailable", "Control unavailable", "Unavailable",
   "Stopped.", "Set to stop.", "Set to speed", "The filter timer is off.", "After-heater",
   "I've changed the filters", "oost", "undefined", "NaN",
 ];
@@ -24,7 +24,7 @@ const NORMAL = [
   "2 Running now", "Set speed", "Lower", "Raise", "Outdoor -3.4 °C", "Supply 18.2 °C",
   "Extract 21.4 °C", "Exhaust 3.1 °C", "38.4% Humidity", "Supply fan 45.0%", "Extract fan 47.0%",
   "Season threshold 13.0 °C", "Winter mode On", "De-icing Not running", "Bypass Closed",
-  "Next filter change 67d", "Alarm OK", "Change every 90d", "Changed early? Reset timer",
+  "Filters due in 67d", "Alarm OK", "Change every 90d", "Changed early? Reset timer",
 ];
 const RESET = "Changed early? Reset timer";
 /** Registers that differ from a healthy unit, texts it must show, and texts it must not. */
@@ -34,7 +34,7 @@ const STATES = {
   "filters due": [
     { input: { 49: 1, 50: 1, 110: 0 } },
     ["Time to change the filters", "I've changed the filters"],
-    ["Next filter change", "Alarm OK", RESET],
+    ["Filters due in", "Alarm OK", RESET],
   ],
   "filters due and an alarm": [
     { input: { 49: 1, 50: 4, 110: 0 } },
@@ -63,7 +63,7 @@ const STATES = {
   "filter interval 0": [
     { input: { 110: 0 }, holding: { 50: 0 } },
     ["The filter timer is off.", "Change every 0d", "Alarm OK"],
-    ["Next filter change", RESET],
+    ["Filters due in", RESET],
   ],
   unreachable: [
     null,
@@ -149,7 +149,19 @@ if (process.env.MODE !== "subset") {
     await writes([[69, 3]], () => phone.tap("Lower"));
     await writes([[69, 1]], () => speed("Speed 1"));
     await phone.expect(["1 Running now"]);
-    await writes([[70, 0]], () => phone.tap("Lower"));
+    // At the lowest speed, Lower stops the unit, so it asks.
+    const question = "Do you want to stop the unit?";
+    await writes([], async () => {
+      await phone.tap("Lower");
+      await phone.expect([question]);
+      await answer("Cancel");
+      await phone.expect([], [question]);
+    });
+    await writes([[70, 0]], async () => {
+      await phone.tap("Lower");
+      await phone.expect([question]);
+      await answer("OK");
+    });
     await phone.expect(["Stopped. Raise starts it at speed 1."]);
     await writes([[69, 1], [70, 1]], () => phone.tap("Raise"));
     await writes([[70, 0]], () => speed("Off"));
@@ -157,22 +169,24 @@ if (process.env.MODE !== "subset") {
     await phone.expect(["2 Running now"]);
   });
 
-  test("the icon of Set speed changes nothing", async () => {
-    await writes([], () => phone.tapIcon("Set speed"));
+  test("tiles with a setting open nothing and change nothing", async () => {
+    await writes([], async () => {
+      for (const name of ["Set speed", "Season threshold", "Change every"]) {
+        await phone.tapIcon(name);
+        await phone.card(name).getByText(name, { exact: true }).tap({ force: true });
+      }
+      await phone.settle();
+      await phone.expect([], ["Filter change interval", "Season changeover threshold", "Ventilation (requested speed)"]);
+    });
   });
 
-  test("settings", async () => {
+  test("season threshold", async () => {
     await enter({});
     await phone.goto(PATH);
     await phone.expect(NORMAL);
     // The middle of the slider, between 5 and 20 °C.
     await writes([[45, 125]], () => phone.card("Season threshold").getByRole("slider").tap());
     await phone.expect(["Season threshold 12.5 °C"]);
-    // The interval needs a second step: the tile only opens Home Assistant's dialog.
-    await writes([], () => phone.tap("Change every"));
-    await phone.expect(["Filter change interval"]);
-    await writes([[50, 120]], () => phone.page.getByRole("slider").last().press("ArrowRight"));
-    await phone.expect(["Change every 120d"]);
   });
 
   test("a reset asks first", async () => {
@@ -191,7 +205,7 @@ if (process.env.MODE !== "subset") {
         await phone.expect([question]);
         await answer("OK");
       });
-      await phone.expect(["Next filter change 90d", "Alarm OK"], ["Time to change the filters"]);
+      await phone.expect(["Filters due in 90d", "Alarm OK"], ["Time to change the filters"]);
     }
   });
 

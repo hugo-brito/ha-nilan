@@ -96,6 +96,8 @@
   });
 
   const tile = (entity, name, icon, extra) => ({ type: "tile", entity, name, icon, ...extra });
+  // For settings: the slider in their dialog follows a swipe that is meant to close it.
+  const NO_DIALOG = { tap_action: NONE, icon_tap_action: NONE };
 
   /** A tile that does one thing. The icon must not get Home Assistant's own action. */
   const button = (entity, name, icon, action, target, extra) =>
@@ -139,7 +141,7 @@
           text(
             alert(
               "warning",
-              "Alarms can't be shown",
+              "Alarms can't be fully shown",
               "The alarm status or filter sensor of this unit is turned off or missing in Home Assistant."
             ),
             { grid_options: FULL }
@@ -237,6 +239,7 @@ ${alert("warning", "Time to change the filters", `Switch the unit off, replace t
         when(
           [
             is(boost.preset, "none"),
+            is(boost.timer, "idle"),
             is(boost.script, "off"),
             is(need.running, "on"),
             is(need.setpoint, ["1", "2", "3"]),
@@ -244,7 +247,8 @@ ${alert("warning", "Time to change the filters", `Switch the unit off, replace t
             is(need.alarm, "off"),
             is(need.deicing, "off"),
           ],
-          button(boost.script, "Boost", "mdi:fan-plus", boost.script),
+          // Not as an action of its own: that name stays the same when the script is renamed.
+          button(boost.script, "Boost", "mdi:fan-plus", "script.turn_on", boost.script),
           { columns: 12, rows: 1 }
         ),
       when(
@@ -315,6 +319,17 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
     return parts.length ? text(parts.join("\n\n")) : null;
   };
 
+  /** At speed 1, Lower stops the unit. Ask, because a double tap at speed 2 gets there too. */
+  const lowerButton = (fan, setpoint, running) => {
+    const lower = (extra) => button(fan, "Lower", "mdi:fan-chevron-down", "fan.decrease_speed", fan, extra);
+    if (!setpoint || !running) return [lower()];
+    const ask = { confirmation: { text: "This is the lowest speed. Do you want to stop the unit?" } };
+    return [
+      when([any(isNot(setpoint, "1"), isNot(running, "on"))], lower(), HALF_ROW),
+      when([is(setpoint, "1"), is(running, "on")], lower(ask), HALF_ROW),
+    ];
+  };
+
   const control = (e, boost) => {
     const fan = e["fan.ventilation"];
     const level = e["sensor.fan_level"];
@@ -324,10 +339,10 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
         tile(fan, "Set speed", "mdi:fan", {
           hide_state: true,
           features: [{ type: "fan-speed" }],
-          icon_tap_action: NONE, // Home Assistant's own action would stop the unit.
+          ...NO_DIALOG, // Home Assistant's own action for the icon would stop the unit.
           grid_options: FULL,
         }),
-        button(fan, "Lower", "mdi:fan-chevron-down", "fan.decrease_speed", fan),
+        ...lowerButton(fan, e["sensor.fan_level_setpoint"], e["binary_sensor.running"]),
         button(fan, "Raise", "mdi:fan-chevron-up", "fan.increase_speed", fan)
       );
       if (boost) cards.push(...boostCards(e, boost));
@@ -404,6 +419,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
       threshold &&
         tile(threshold, "Season threshold", "mdi:sun-snowflake-variant", {
           features: [{ type: "numeric-input", style: "slider" }],
+          ...NO_DIALOG,
           grid_options: FULL,
         }),
       threshold &&
@@ -431,9 +447,9 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
           details(
             "About the modes",
             "The unit chooses all of these itself.",
-            "**Winter mode** keeps the heat in the house. On the unit this was tested on, it started within a minute of the outdoor temperature falling below the threshold, and took much longer to end.",
+            "**Winter mode** keeps the heat in the house. On the unit this was tested on, it started within a minute once the threshold was above the outdoor temperature, and took much longer to end.",
             "**Bypass** leads the air around the heat exchanger, so the outgoing air doesn't warm the incoming air. The unit opens and closes it itself.",
-            "**De-icing** melts ice off the heat exchanger. The supply fan may slow down or stop meanwhile."
+            "**De-icing** melts ice off the heat exchanger. The supply fan may stop meanwhile."
           )
         )
       );
@@ -441,7 +457,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
     return section(heading("Modes", "mdi:cog-transfer"), cards);
   };
 
-  const filterAndAlarm = (e) => {
+  const filterAndAlarm = (e, device) => {
     const days = e["sensor.filter_days_remaining"];
     const interval = e["number.filter_interval"];
     const flag = e["binary_sensor.filter_change"];
@@ -453,7 +469,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
     const timerOn = interval ? [isNot(interval, off)] : [];
     const notDue = flag ? [isNot(flag, "on")] : [];
     return section(heading("Filter and alarm", "mdi:air-filter"), [
-      days && when([...notDue, ...timerOn], tile(days, "Next filter change", "mdi:air-filter"), HALF_ROW),
+      days && when([...notDue, ...timerOn], tile(days, "Filters due in", "mdi:air-filter"), HALF_ROW),
       interval && when([is(interval, off)], text("The filter timer is off."), HALF_ROW),
       // The banner explains status 1 while the filters are due.
       alarm &&
@@ -462,8 +478,9 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
           tile(alarm, "Alarm", "mdi:alert"),
           HALF_ROW
         ),
-      // Without buttons: changing it changes the days left at once, and that can't be undone.
-      interval && tile(interval, "Change every", "mdi:calendar-refresh", { grid_options: FULL }),
+      // Only shown: changing it changes the days left at once, and that can't be undone.
+      interval &&
+        tile(interval, "Change every", "mdi:calendar-refresh", { ...NO_DIALOG, grid_options: FULL }),
       reset &&
         flag &&
         when(
@@ -475,7 +492,8 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
         text(
           details(
             "About the filter timer",
-            "The unit counts down the days and then reminds you. Changing the interval changes the days left at once. A reset only restarts the timer; it can't tell whether the filters were replaced. It can take 20 seconds, and an error shows if the unit doesn't confirm it."
+            `The unit counts down the days and then reminds you. To change the interval, open the unit's [device page](/config/devices/device/${device}). That changes the days left at once.`,
+            "A reset only restarts the timer; it can't tell whether the filters were replaced. It can take 20 seconds, and an error shows if the unit doesn't confirm it."
           )
         ),
       codes.length > 0 &&
@@ -515,7 +533,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
   });
 
   const NO_UNIT =
-    "**No Nilan CTS400 found.** Add it under [Settings > Devices & services](/config/integrations/dashboard), then open this page again. It doesn't work with other Nilan integrations.";
+    "**No Nilan CTS400 found.** Add or enable it under [Settings > Devices & services](/config/integrations/dashboard), then open this page again. It doesn't work with other Nilan integrations.";
 
   /** One unit. The dashboard strategy has checked the options. */
   class NilanViewStrategy extends HTMLElement {
@@ -537,7 +555,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
           temperatures(e),
           air(e),
           modes(e),
-          filterAndAlarm(e),
+          filterAndAlarm(e, device),
           history(e),
         ].filter(Boolean),
       };

@@ -62,7 +62,7 @@ rename instead of building it again.
 
 - A card whose entity is missing is left out, and so is a section without cards.
 - **Alarms are the exception.** If the alarm status or filter flag is missing, the banner
-  says that alarms can't be shown.
+  says that alarms can't be fully shown.
 - An entity that is only unavailable keeps its card. Gauges are the exception: without a reading
   they show a raw error, so a tile or a text takes their place.
 
@@ -71,13 +71,12 @@ rename instead of building it again.
 Edited under **Edit dashboard**. Both are optional.
 
 ```yaml
-strategy:
-  type: custom:nilan-cts400
-  device: 0123456789abcdef
-  boost:
-    script: script.my_boost
-    timer: timer.my_boost
-    preset: input_select.my_boost_preset
+type: custom:nilan-cts400
+device: 0123456789abcdef
+boost:
+  script: script.my_boost
+  timer: timer.my_boost
+  preset: input_select.my_boost_preset
 ```
 
 - `device` limits the dashboard to one unit.
@@ -114,8 +113,11 @@ Rules:
 - An unreadable alarm status is never shown as "OK".
 - The gauge caption never derives the reported level from the run setting, or the other way
   round.
-- The filter interval is a plain tile. Changing it changes the days left at once and can't be
-  undone, so it takes a second step.
+- The filter interval is only shown. Changing it changes the days left at once and can't be
+  undone, so it is done on the device page.
+- **Set speed**, **Season threshold** and the interval don't open Home Assistant's dialog. On a phone,
+  the swipe that closes it also moves its slider.
+- **Lower** asks first at speed 1, because it stops the unit and a double tap at speed 2 gets there.
 - Action tiles define their action once and set `icon_tap_action: none`. On **Set speed**, a tap
   on the icon would otherwise stop the unit.
 - The timer tiles block the timer's own dialog, because it can pause the timer.
@@ -129,7 +131,7 @@ Rules:
   domain and `[a-z0-9_]`.
 - No network requests, no storage.
 - The page calls only `fan.increase_speed` and `fan.decrease_speed`, `button.press` on the reset
-  button, the configured script and `timer.cancel` on the configured timer. The speed and number
+  button, `script.turn_on` on the configured script and `timer.cancel` on the configured timer. The speed and number
   tiles use Home Assistant's own controls.
 - Anyone who can open the page can control the unit. The README says so.
 
