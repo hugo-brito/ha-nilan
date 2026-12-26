@@ -113,8 +113,8 @@ Rules:
 - An unreadable alarm status is never shown as "OK".
 - The gauge caption never derives the reported level from the run setting, or the other way
   round.
-- The filter interval is only shown. Changing it changes the days left at once and can't be
-  undone, so it is done on the device page.
+- The filter interval has - and + buttons. A tap changes it by one step and changes the days left at
+  once, which the text below says. It has no slider, so a swipe can't move it.
 - **Set speed**, **Season threshold** and the interval don't open Home Assistant's dialog. On a phone,
   the swipe that closes it also moves its slider.
 - **Lower** asks first at speed 1, because it stops the unit. At speeds 2 to 4 it asks for the next

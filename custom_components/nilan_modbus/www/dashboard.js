@@ -467,7 +467,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
     return section(heading("Modes", "mdi:cog-transfer"), cards);
   };
 
-  const filterAndAlarm = (e, device) => {
+  const filterAndAlarm = (e) => {
     const days = e["sensor.filter_days_remaining"];
     const interval = e["number.filter_interval"];
     const flag = e["binary_sensor.filter_change"];
@@ -488,9 +488,12 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
           tile(alarm, "Alarm", "mdi:alert"),
           HALF_ROW
         ),
-      // Only shown: changing it changes the days left at once, and that can't be undone.
       interval &&
-        tile(interval, "Change every", "mdi:calendar-refresh", { ...NO_DIALOG, grid_options: FULL }),
+        tile(interval, "Change every", "mdi:air-filter", {
+          features: [{ type: "numeric-input", style: "buttons" }],
+          ...NO_DIALOG,
+          grid_options: FULL,
+        }),
       reset &&
         flag &&
         when(
@@ -502,7 +505,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
         text(
           details(
             "About the filter timer",
-            `The unit counts down the days and then reminds you. An administrator can change the interval on the unit's [device page](/config/devices/device/${device}). That changes the days left at once.`,
+            "The unit counts down the days and then reminds you. Changing the interval changes the days left at once.",
             "A reset only restarts the timer; it can't tell whether the filters were replaced. It can take 20 seconds, and an error shows if the unit doesn't confirm it."
           )
         ),
@@ -565,7 +568,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
           temperatures(e),
           air(e),
           modes(e),
-          filterAndAlarm(e, device),
+          filterAndAlarm(e),
           history(e),
         ].filter(Boolean),
       };

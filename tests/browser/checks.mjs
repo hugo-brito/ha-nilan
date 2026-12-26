@@ -197,6 +197,17 @@ if (process.env.MODE !== "subset") {
     });
   });
 
+  test("filter interval", async () => {
+    await enter({});
+    await phone.goto(PATH);
+    await phone.expect(NORMAL);
+    const press = (sign) => phone.card("Change every").locator(`button.${sign}`).tap();
+    await writes([[50, 120]], () => press("plus"));
+    await phone.expect(["Change every 120d"]);
+    await writes([[50, 90]], () => press("minus"));
+    await phone.expect(["Change every 90d"]);
+  });
+
   test("season threshold", async () => {
     await enter({});
     await phone.goto(PATH);
