@@ -21,7 +21,53 @@ No separate Modbus YAML or Python package installation is required. Do not confi
 - **Reset filter timer:** press it after changing the filters. It restarts the controller's countdown from the configured interval and checks that the days left and the filter flag follow. It can't tell whether the filters were changed, and if the countdown was already full there is nothing to confirm.
 - **Telemetry:** temperatures, humidity, ventilation status, filter state and raw controller alarms. CO2 or VOC readings are conditional on the fitted sensor. No alarm-code meanings are invented.
 - **Lost readings:** a failed poll, or one with a value that makes no sense, is read once more. If one value is still wrong, only the entities that depend on it become unavailable. A command that was refused before anything was written shows an error and keeps the readings.
-- The integration does not expose an arbitrary register-write service. It does not acknowledge alarms or change installer settings. The verified season threshold is **not** a room thermostat; no climate target is advertised. Household notifications, dashboard templates and automations remain yours.
+- The integration does not expose an arbitrary register-write service. It does not acknowledge alarms or change installer settings. The verified season threshold is **not** a room thermostat; no climate target is advertised. Notifications and automations remain yours.
+
+## Dashboard
+
+The integration comes with a dashboard for the unit: speed, temperatures, humidity, modes, filter and alarms.
+
+![The dashboard on a wide screen](docs/dashboard.png)
+
+| On a phone | When the filters are due |
+| --- | --- |
+| ![The dashboard on a phone](docs/dashboard-phone.png) | ![The filter banner with its confirm button](docs/dashboard-filter.png) |
+
+The pictures show a simulated unit with invented values.
+
+1. After adding your first unit, **reload the page** in your browser, or restart the app.
+2. Open **Settings > Dashboards > Add dashboard** and choose **Nilan CTS400** under **Community dashboards**.
+
+It finds the unit by itself, also after you rename its entities. With more units, each gets its own tab, named after its device. The page is in English only.
+
+A banner appears when the filters are due or the unit reports an alarm. Changing the filters? Follow the banner, then confirm on the page.
+
+**Anyone who can open this dashboard can control the unit.** To limit who sees it, use the dashboard's settings.
+
+### Dashboard options
+
+Open the dashboard and choose **Edit dashboard**. Both options are optional.
+
+```yaml
+strategy:
+  type: custom:nilan-cts400
+  device: 0123456789abcdef
+  boost:
+    script: script.my_boost
+    timer: timer.my_boost
+    preset: input_select.my_boost_preset
+```
+
+- `device` shows one unit only. The ID is at the end of the address of the device's page.
+- `boost` adds buttons for a boost that you built yourself. The script starts it. The preset is `none` when no boost is active, and otherwise the speed to return to: `1`, `2` or `3`. Canceling the timer must end the boost and restore that speed.
+
+**Take control** turns the page into a normal dashboard that you can edit. It then no longer changes with updates.
+
+### If the dashboard doesn't load
+
+- **"Timeout waiting for strategy element":** reload the page. If it stays, check that the Nilan integration is still set up, and look for "dashboard" in the log.
+- **An old version after an update:** restart Home Assistant, then reload the page.
+- Casting this dashboard to a Chromecast isn't supported.
 
 ## Moving from another installation
 
@@ -52,7 +98,14 @@ podman build -t localhost/cts400-mypy:2026.12.2 -f .\tools\Containerfile.mypy .\
 podman run --rm --network none --read-only -v "${PWD}:/src:ro" localhost/cts400-mypy:2026.12.2
 ```
 
-See the [release checklist](RELEASE.md) for what must pass before publishing or migrating an installation.
+The dashboard has two kinds of tests. The first needs only Node, the second runs the page in a browser against Home Assistant and simulated units. On Windows, run the second in the Podman machine:
+
+```powershell
+podman run --rm --network none -v "${PWD}:/src:ro" -w /src docker.io/library/node:22-slim sh -c 'node --test tests/*.test.mjs'
+wsl.exe -d podman-machine-default sh tests/browser/run.sh
+```
+
+The [dashboard design](DASHBOARD.md) explains why the page works the way it does. See the [release checklist](RELEASE.md) for what must pass before publishing or migrating an installation.
 
 ## Credits and license
 

@@ -20,16 +20,18 @@ Local test results are not GitHub check results. A matching manifest is not a Ma
 
 After a push to `main` passes **Validate**, [Release](.github/workflows/release.yml) bumps the manifest to `major.minor.YYDDD.revision`, tags the bump commit with a `v` prefix, and publishes a full GitHub Release with generated notes. It keeps major and minor from the manifest, uses the UTC year and day of year, and starts the day's revision at `1`. For example, December 16, 2026 starts at `0.1.26350.1`, tagged `v0.1.26350.1`.
 
+A push that changed nothing under `custom_components` since the last stable release publishes nothing. A manual run always publishes.
+
 To publish manually, run **Actions > Release > Run workflow** on `main`; it runs the same validation before bumping. The workflow skips stale commits, changes only the manifest version, and marks its commit `[skip ci]`. The existing `0.1.0` release and beta tags are unchanged. Prerelease versions are not promoted automatically.
 
 ## Publish a beta from a pull request
 
-Every merge to `main` is a stable release, so prove a change on real hardware before merging it. Keep the pull request open and publish a beta from it:
+Every merge to `main` that changes the integration is a stable release, so prove a change on real hardware before merging it. Keep the pull request open and publish a beta from it:
 
-1. The pull request sets the next numeric version, for example `0.2.0`.
-2. On a throwaway branch, add one commit that changes only the manifest version to `0.2.0b1`. Never merge that commit: the release job refuses a beta version on `main`.
+1. The pull request sets the next numeric version, for example `0.3.0`.
+2. On a throwaway branch, add one commit that changes only the manifest version to `0.3.0b1`. The next beta is `0.3.0b2`: browsers keep the dashboard file for a month per version, so a reused number would show the old page. Never merge that commit: the release job refuses a beta version on `main`.
 3. Push the branch. With that branch selected, run **Actions > Validate** and **Actions > Upgrade rehearsal**. Both must pass on this commit; Validate doesn't run on its own outside `main` and pull requests.
-4. Tag that commit `v0.2.0b1` and publish it as a GitHub pre-release. Only installations that chose the beta see it. They are offered the stable release later.
+4. Tag that commit `v0.3.0b1` and publish it as a GitHub pre-release. Only installations that chose the beta see it. They are offered the stable release later.
 
 Don't merge anything else to `main` while the pull request is open. The version bump would conflict with it.
 
@@ -40,6 +42,18 @@ The test command in the [README](README.md#development) uses the official HA 202
 The reference hardware and these tests serve different purposes: hardware evidence informs the register map, while the tests qualify this particular package and release tree. Mark a beta as hardware-piloted only after completing gate 5 with that beta.
 
 For the hardware comparison, use the controller's numeric display if fitted. On a buttons-and-LEDs unit, use a passive record of the beta's actual requests and responses, decoded independently using the CTS400 register map. Pair each sample with the same unit, register space, address and HA poll; compare flags and levels exactly, and temperatures after signed conversion and rounding to the displayed precision. Do not start a second poller. LEDs, historical readings and two views of the same HA entity are not numeric references. Keep captures private. If independent readings, evidence of zero pilot writes, or alarm monitoring through loss of telemetry are missing, gate 5 stays open.
+
+### Dashboard in a real browser
+
+The dashboard ships in the integration, so the same release covers both. These checks start Home Assistant and simulated units in Podman, create the dashboard the way an owner does, and compare what every control writes to the unit. They take about a minute, and need the Internet only the first time, for the images.
+
+```sh
+sh tests/browser/run.sh                      # every state and control; VERSION picks the Home Assistant version
+sh tests/browser/run.sh --subset             # normal, alarm and unreachable only
+sh tests/browser/run.sh --screenshots docs   # the pictures in the README, with invented values
+```
+
+On Windows, put `wsl -d podman-machine-default` in front. **Validate** runs the full set on the newest supported Home Assistant and the subset on the oldest. Every Monday, [Home Assistant changes](.github/workflows/home-assistant-changes.yml) runs the Python tests and the full set on `stable` and `beta`. A red run there blocks nothing, but means that owners will see the problem soon. GitHub pauses the schedule after 60 days without a commit.
 
 ## Verify the published beta through Marketplace
 
@@ -121,7 +135,7 @@ The running reference system uses a native Modbus YAML package plus a verified-c
 - Failed or missing reads must not turn into zero, an all-clear alarm, a successful command, or a stale available entity.
 - Probe and poll without writing. Do not select or probe other board families or search the network. A manually confirmed board type plus a successful read does not prove the device's identity.
 - A new config-entry domain cannot preserve existing history, trigger IDs, or dashboards by magic. Test migration and rollback without deleting old registry entries.
-- Public telemetry and supported commands belong here. Private notification routing, automations, dashboard conventions, credentials, IDs and backups do not. Changes to other models and installer writes require separate evidence and must not be inferred from register names. The filter reset (H51) was confirmed on the reference unit first.
+- Public telemetry, supported commands and a dashboard for them belong here. Private notification routing, automations, boost scripts, credentials, IDs and backups do not. Changes to other models and installer writes require separate evidence and must not be inferred from register names. The filter reset (H51) was confirmed on the reference unit first.
 
 Future controller support should add a tested board implementation behind the shared Modbus connection. Do not add a generic driver framework or board picker before there is a second verified board.
 

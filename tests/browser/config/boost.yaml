@@ -1,0 +1,6 @@
+strategy:
+  type: custom:nilan-cts400
+  boost:
+    script: script.test_boost
+    timer: timer.test_boost
+    preset: input_select.test_boost_preset

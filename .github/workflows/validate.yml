@@ -41,6 +41,18 @@ jobs:
           podman run --rm --network none --read-only \
             -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint ruff \
             ghcr.io/home-assistant/hassfest:latest check --no-cache --target-version py314 custom_components tests tools
+      - name: Test the generated dashboard
+        run: |
+          podman run --rm --network none --read-only \
+            -v "$GITHUB_WORKSPACE:/src:ro" -w /src docker.io/library/node:22.23.3-bookworm-slim \
+            sh -c 'node --test tests/*.test.mjs'
+      - name: Refuse dashboard syntax newer than ES2019
+        run: |
+          file=custom_components/nilan_modbus/www/dashboard.js
+          podman run --rm -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
+            docker.io/library/node:22.23.3-bookworm-slim npx --yes acorn@8.19.2 --ecma2019 --silent "$file"
+          # Lookbehind is ES2018, but Safari has it only since 16.4.
+          if grep -nE '\(\?<[=!]' "$file"; then echo 'Lookbehind breaks older Safari.'; exit 1; fi
       - name: Verify the reusable HA test user on a fresh runner
         shell: pwsh
         run: |
@@ -66,6 +78,32 @@ jobs:
           } finally {
             & $lab -Action Stop
           }
+  dashboard:
+    name: Dashboard on Home Assistant ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: 2026.12.2
+            checks: --subset
+          - version: 2026.12.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the dashboard in a browser with simulated units
+        env:
+          VERSION: ${{ matrix.version }}
+          FAILURES: ${{ runner.temp }}/failures
+        run: sh tests/browser/run.sh ${{ matrix.checks }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: failures-${{ matrix.version }}
+          path: ${{ runner.temp }}/failures
+          if-no-files-found: ignore
   hassfest:
     runs-on: ubuntu-24.04
     steps:
