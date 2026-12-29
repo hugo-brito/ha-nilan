@@ -61,7 +61,7 @@ class EntityTests(unittest.IsolatedAsyncioTestCase):
             "season_threshold": 15.0,
             "filter_interval": 180,
         }
-        self.board = AsyncMock(spec=CTS400, write_attempted=True)
+        self.board = AsyncMock(spec=CTS400, write_attempted=False)
         self.board.read.side_effect = self.snapshot.copy
         self.coordinator = NilanCoordinator(self.hass, self.entry, self.board)
         self.entry.runtime_data = self.coordinator
@@ -157,13 +157,17 @@ class EntityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(filters.native_value, 180)
 
     async def test_write_and_readback_failures_remain_unavailable_until_read(self):
-        for method, translation in (
-            (self.board.set_fan_level, "write_failed"),
-            (self.board.read, "readback_failed"),
+        for method, error, translation in (
+            (
+                self.board.set_fan_level,
+                cts400.BoardError("reply lost", write_attempted=True),
+                "write_failed",
+            ),
+            (self.board.read, OSError("test link down"), "readback_failed"),
         ):
             with self.subTest(translation=translation):
                 old_effect = method.side_effect
-                method.side_effect = OSError("test link down")
+                method.side_effect = error
                 with (
                     # Hold back the read that follows, to see the state before it.
                     patch.object(self.coordinator, "async_refresh", AsyncMock()) as refresh,
