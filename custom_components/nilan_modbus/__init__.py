@@ -10,6 +10,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
+from .boost import async_remove_boost
 from .const import CONF_UNIT_ID, DOMAIN, PLATFORMS, connection_params
 from .coordinator import NilanConfigEntry, NilanCoordinator
 from .cts400 import CTS400
@@ -55,6 +56,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NilanConfigEntry) -> Non
         raise ConfigEntryNotReady(str(err)) from err
 
     coordinator = NilanCoordinator(hass, entry, CTS400(unit))
+    await coordinator.boost.async_load()
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -64,3 +66,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: NilanConfigEntry) -> No
     """Unload entities; HA releases the coordinator and the shared unit hold."""
     await entry.runtime_data.async_prepare_unload()
     await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: NilanConfigEntry) -> None:
+    """Leave nothing of the boost behind."""
+    await async_remove_boost(hass, entry.entry_id)

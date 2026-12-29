@@ -13,16 +13,16 @@ const KEYS = {
     "outdoor_temperature", "supply_temperature", "extract_temperature", "exhaust_temperature",
     "humidity", "extract_fan", "supply_fan", "after_heater_percent", "fan_level",
     "fan_level_setpoint", "filter_days_remaining", "alarm_status", "alarm_code_1",
-    "alarm_code_2", "alarm_code_3",
+    "alarm_code_2", "alarm_code_3", "boost_ends",
   ],
   binary_sensor: [
     "bypass_open", "filter_change", "winter_mode", "after_heating", "deicing", "running", "alarm",
   ],
   fan: ["ventilation"],
-  number: ["season_threshold", "filter_interval"],
+  number: ["season_threshold", "filter_interval", "boost_duration"],
   button: ["reset_filter"],
+  switch: ["boost"],
 };
-const BOOST = { script: "script.up", timer: "timer.up", preset: "input_select.up" };
 
 /** Load the file as a browser would, `times` times. */
 const load = (times = 1, clock = Date) => {
@@ -83,7 +83,7 @@ const generate = async (hass, options = {}) => {
 const walk = (node) =>
   node && typeof node === "object" ? [node, ...Object.values(node).flatMap(walk)] : [];
 const entityIds = (config) =>
-  new Set(JSON.stringify(config).match(/\b(?:sensor|binary_sensor|fan|number|button|script|timer|input_select)\.[a-z0-9_]+/g));
+  new Set(JSON.stringify(config).match(/\b(?:sensor|binary_sensor|fan|number|button|switch)\.[a-z0-9_]+/g));
 const headings = (view) => view.sections.map(({ cards }) => cards[0].heading).filter(Boolean);
 const named = (view, name) => walk(view).find((node) => node.name === name);
 
@@ -93,14 +93,14 @@ test("one unit uses every entity it should, and only its own", async () => {
   assert.equal(view.path, "unit-a");
   assert.equal(view.title, undefined);
   const expected = Object.entries(KEYS).flatMap(([domain, keys]) => keys.map((key) => `${domain}.a_x${key}`));
-  const actions = ["fan.decrease_speed", "fan.increase_speed", "fan.set_percentage", "button.press"];
+  const actions = ["fan.decrease_speed", "fan.increase_speed", "fan.set_percentage", "button.press", "switch.turn_on", "switch.turn_off"];
   assert.deepEqual([...entityIds(view)].filter((id) => !actions.includes(id)).sort(), expected.sort());
 });
 
 test("each missing entity leaves a working page that doesn't name it", async () => {
   for (const [domain, keys] of Object.entries(KEYS)) {
     for (const key of keys) {
-      const [view] = await generate(home(unit("a", "Unit", { without: [`${domain}.${key}`] })), { boost: BOOST });
+      const [view] = await generate(home(unit("a", "Unit", { without: [`${domain}.${key}`] })));
       const page = JSON.stringify(view);
       assert.ok(!page.includes(`${domain}.a_x${key}"`) && !page.includes(`${domain}.a_x${key}'`), key);
       assert.ok(!page.includes("undefined"), key);
@@ -145,43 +145,40 @@ test("device names never reach templates or HTML", async () => {
 });
 
 test("only one unit is shown with the device option", async () => {
-  const views = await generate(home(unit("a", "A"), unit("b", "B")), { device: "b", boost: BOOST });
+  const views = await generate(home(unit("a", "A"), unit("b", "B")), { device: "b" });
   assert.deepEqual(views.map(({ path }) => path), ["unit-b"]);
-  assert.ok(named(views[0], "End boost"));
 });
 
-test("boost shows only what the owner configured", async () => {
-  const [without] = await generate(home(unit("a", "Unit")));
-  assert.ok(!/boost/i.test(JSON.stringify(without)));
-  const [view] = await generate(home(unit("a", "Unit")), { boost: BOOST });
-  const start = named(view, "Boost").tap_action;
-  assert.deepEqual([start.perform_action, start.target.entity_id], ["script.turn_on", "script.up"]);
-  const end = named(view, "End boost");
-  assert.deepEqual([end.tap_action.perform_action, end.tap_action.target.entity_id], ["timer.cancel", "timer.up"]);
-  for (const name of ["End boost", "Time left"]) assert.equal(named(view, name).hold_action.action, "none");
+test("boost starts and ends with the switch, and shows how long it takes", async () => {
+  const [view] = await generate(home(unit("a", "Unit")));
+  const start = named(view, "Boost to 4");
+  assert.deepEqual([start.entity, start.hide_state], ["number.a_xboost_duration", false]);
+  for (const [name, action] of [["Boost to 4", "switch.turn_on"], ["End boost", "switch.turn_off"]]) {
+    const { perform_action: performed, target } = named(view, name).tap_action;
+    assert.deepEqual([performed, target.entity_id], [action, "switch.a_xboost"]);
+  }
+  const [without] = await generate(home(unit("a", "Unit", { without: ["number.boost_duration"] })));
+  assert.deepEqual([named(without, "Boost to 4").entity, named(without, "Boost to 4").hide_state], ["switch.a_xboost", true]);
+  const [none] = await generate(home(unit("a", "Unit", { without: ["switch.boost"] })));
+  assert.ok(!/boost/i.test(JSON.stringify(none)));
 });
-
 test("wrong options are explained and never repeated", async () => {
   const bad = "x') }} <b>";
-  const two = home(unit("a", "A"), unit("b", "B"));
   for (const [hass, options, expected] of [
     [home(unit("a", "A")), { device: bad }, "`device` option doesn't match"],
-    [home(unit("a", "A")), { boost: { ...BOOST, preset: bad } }, "Boost is hidden"],
-    [home(unit("a", "A")), { boost: { ...BOOST, script: "light.up" } }, "Boost is hidden"],
-    [home(unit("a", "A")), { boost: true }, "Boost is hidden"],
+    [home(unit("a", "A")), { boost: { script: bad } }, "The integration now has its own boost"],
     [home(unit("a", "A")), { [bad]: 1 }, "unknown option was ignored"],
-    [two, { boost: BOOST }, "needs the `device` option too"],
   ]) {
     const views = await generate(hass, options);
     const page = JSON.stringify(views);
     assert.ok(page.includes(expected), expected);
-    assert.ok(!page.includes("<b>") && !named(views, "Boost"), expected);
+    assert.ok(!page.includes("<b>"), expected);
     assert.ok(named(views[0], "Set speed"), "the page still works");
   }
 });
 
 test("buttons act once, on this unit, and resets ask first", async () => {
-  const [view] = await generate(home(unit("a", "Unit")), { boost: BOOST });
+  const [view] = await generate(home(unit("a", "Unit")));
   const actions = walk(view).filter(({ action }) => action === "perform-action");
   assert.equal(actions.length, 10); // Five of them are Lower, for each speed and for a stopped unit.
   for (const { perform_action: name, target, confirmation } of actions) {
@@ -223,7 +220,7 @@ test("the page is generated again every hour and when the unit changes", async (
   assert.deepEqual([due(), due()], [true, false]);
 });
 test("open explanations stay open: only the alarm codes mix details and templates", async () => {
-  const [view] = await generate(home(unit("a", "Unit")), { boost: BOOST });
+  const [view] = await generate(home(unit("a", "Unit")));
   const mixed = walk(view).filter(({ content }) => content && content.includes("<details>") && content.includes("{{"));
   assert.equal(mixed.length, 1);
   assert.match(mixed[0].content, /Alarm codes/);

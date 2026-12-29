@@ -13,6 +13,7 @@ Reads and controls the unit over its local Modbus connection - no cloud and no a
 - Humidity, and CO2 or VOC if the unit has the sensor
 - Winter mode, bypass, de-icing, after-heater and alarms
 - Filter countdown, filter change interval and a button that resets the timer
+- Boost: speed 4 for 1 to 24 hours, then back to the earlier speed
 - Season threshold
 - A ready-made dashboard, if you want it
 - More than one unit
@@ -63,9 +64,11 @@ Or manually:
 The tested controller uses unit ID 30, which is also the default.
 
 The last screen tells you where to add the [dashboard](#dashboard). It's optional.
+
 ## What the controls mean
 
 - **Ventilation:** stopped or one of four requested levels. A 50% request means level 2. The requested setting and the **reported physical fan level** are separate: the controller can run at a different level. A successful command means the setting was read back, not that the fan physically reached that speed.
+- **Boost:** runs the unit at speed 4, then goes back to the speed it had. It lasts 6 hours, unless you change **Boost duration** (1 to 24 hours). It starts only while the unit runs at speed 1 to 3, without an alarm, a filter reminder or de-icing. Choosing another speed or stopping the unit ends it, also on the unit's own panel. Home Assistant ends the boost, not the unit. If Home Assistant is off or can't reach the unit at that moment, the unit stays at speed 4 until it can. End a boost before you remove or disable the integration.
 - **Season threshold and filter interval:** configuration controls with range checks and read-back. The unit retains responsibility for seasonal changeover.
 - **Reset filter timer:** press it after changing the filters. It restarts the controller's countdown from the configured interval and checks that the days left and the filter flag follow. It can't tell whether the filters were changed, and if the countdown was already full there is nothing to confirm.
 - **Telemetry:** temperatures, humidity, ventilation status, filter state and raw controller alarms. CO2 or VOC readings are conditional on the fitted sensor. No alarm-code meanings are invented.
@@ -95,19 +98,12 @@ A banner appears when the filters are due or the unit reports an alarm. Changing
 
 ### Dashboard options
 
-Open the dashboard and choose **Edit dashboard**. Both options are optional.
+With more than one unit, a dashboard can show only one of them. Open the dashboard, choose **Edit dashboard** and add its ID, which is at the end of the address of the device's page:
 
 ```yaml
 type: custom:nilan-cts400
 device: 0123456789abcdef
-boost:
-  script: script.my_boost
-  timer: timer.my_boost
-  preset: input_select.my_boost_preset
 ```
-
-- `device` shows one unit only. The ID is at the end of the address of the device's page.
-- `boost` adds buttons for a boost that you built yourself. The script starts it. The preset is `none` when no boost is active, and otherwise the speed to return to: `1`, `2` or `3`. Canceling the timer must end the boost and restore that speed.
 
 In a dashboard file of your own (YAML mode), put these lines under `strategy:`.
 

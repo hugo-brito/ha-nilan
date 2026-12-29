@@ -15,6 +15,7 @@ PLATFORMS = (
     Platform.FAN,
     Platform.NUMBER,
     Platform.BUTTON,
+    Platform.SWITCH,
 )
 
 CONF_TRANSPORT = "transport"

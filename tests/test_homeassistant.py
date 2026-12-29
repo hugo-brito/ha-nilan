@@ -188,7 +188,7 @@ async def exercise_faults(hass, wire):
 
     registry = entities(hass, entry)
     ids = {e.translation_key: e.entity_id for e in registry}
-    assert len(registry) == len(ids) == 26, sorted(ids)
+    assert len(registry) == len(ids) == 29, sorted(ids)
     button = er.async_get(hass).async_get(ids["reset_filter"])
     assert (button.unique_id, button.original_name, button.entity_category) == (
         f"tcp://{HOST}:{PORT}#30_reset_filter", "Reset filter timer", "config"
@@ -197,6 +197,7 @@ async def exercise_faults(hass, wire):
         assert hass.states.get(ids[key]).attributes["state_class"] == "measurement", key
 
     unavailable = record_unavailable(hass)
+    of_the_unit = {v for k, v in ids.items() if k != "boost_duration"}  # Not a setting of the unit.
 
     def state(key):
         return hass.states.get(ids[key]).state
@@ -226,7 +227,7 @@ async def exercise_faults(hass, wire):
     async def recovered(*writes):
         await hass.async_block_till_done(wait_background_tasks=True)
         assert wire.writes == list(writes), wire.writes
-        assert unavailable == set(ids.values()), unavailable
+        assert unavailable == of_the_unit, unavailable
         assert not [k for k in ids if state(k) == "unavailable"], "did not recover"
 
     pulse = (30, 6, 51, (1,))
@@ -300,20 +301,32 @@ async def exercise_faults(hass, wire):
     assert not wire.writes and not unavailable, (wire.writes, unavailable)
     print("Refused commands: nothing written, readings kept.")
 
+    await show(h69=2, h70=1, i50=0)
+    assert await attempt("switch", "turn_on", "boost") is None
+    assert (state("boost"), state("fan_level_setpoint")) == ("on", "4")
+    assert await attempt("switch", "turn_off", "boost") is None
+    assert (state("boost"), state("fan_level_setpoint")) == ("off", "2")
+    assert wire.writes == [(30, 6, 69, (4,)), (30, 6, 69, (2,))] and not unavailable, wire.writes
+    await show(h70=0)
+    assert await attempt("switch", "turn_on", "boost") == "boost_not_ready"
+    assert not wire.writes and not unavailable, (wire.writes, unavailable)
+    await show(h70=1)
+    print("Boost: speed 4 and back, one write each; refused while stopped.")
+
     for code in (4, 3):
         wire.lost = [code]
         await coordinator.async_refresh()
         assert not wire.lost and not unavailable, unavailable
     wire.lost = [4, 4]
     await coordinator.async_refresh()
-    assert unavailable == set(ids.values()), unavailable
+    assert unavailable == of_the_unit, unavailable
     await show()
     print("Polls: one lost reply goes unnoticed; two make every entity unavailable.")
 
     for register, bad, good, missing in (
         ("i31", 1001, 476, {"humidity"}),
-        ("h69", 5, 2, {"fan_level_setpoint"}),
-        ("h70", 2, 1, {"running", "ventilation"}),
+        ("h69", 5, 2, {"fan_level_setpoint", "boost"}),
+        ("h70", 2, 1, {"running", "ventilation", "boost"}),
         ("i49", 2, 0, {"filter_change", "alarm", "alarm_status",
                          "alarm_code_1", "alarm_code_2", "alarm_code_3"}),
     ):

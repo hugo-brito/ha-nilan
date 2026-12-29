@@ -135,6 +135,15 @@ class CTS400Tests(unittest.IsolatedAsyncioTestCase):
                 await self.board.probe()
         self.assertFalse(self.unit.writes)
 
+    async def test_replacing_a_level_leaves_a_stopped_or_changed_unit_alone(self):
+        for run, preset, replaced in ((1, 2, True), (1, 3, False), (0, 2, False)):
+            with self.subTest(run=run, preset=preset):
+                self.unit.holding.update({69: preset, 70: run})
+                self.unit.calls.clear()
+                self.assertIs(await self.board.replace_level(2, 4), replaced)
+                self.assertEqual(self.unit.writes, [(69, 4)] if replaced else [])
+                self.assertEqual(self.unit.holding[70], run)
+
     async def test_programming_failure_is_not_reported_as_a_transport_failure(self):
         with (
             patch.object(self.unit, "read_holding_registers", side_effect=TypeError("adapter bug")),

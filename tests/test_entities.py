@@ -1,8 +1,11 @@
 """HA boundary tests. No network, serial hardware or third-party test fixtures."""
 
 import asyncio
+import json
 import math
 import unittest
+from datetime import timedelta
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import MappingProxyType
 from unittest.mock import AsyncMock, call, patch
@@ -11,16 +14,21 @@ import probatio
 from homeassistant.config_entries import SOURCE_USER, ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.config_validation import custom_serializer
+from homeassistant.util import dt as dt_util
+from homeassistant.util.file import WriteError
 from test_cts400 import MemoryUnit
 
 from custom_components.nilan_modbus import (
+    async_remove_entry,
     binary_sensor,
     config_flow,
     cts400,
     fan,
     number,
     sensor,
+    switch,
 )
 from custom_components.nilan_modbus.const import DOMAIN
 from custom_components.nilan_modbus.coordinator import NilanCoordinator
@@ -53,7 +61,7 @@ class EntityTests(unittest.IsolatedAsyncioTestCase):
             "season_threshold": 15.0,
             "filter_interval": 180,
         }
-        self.board = AsyncMock(spec=CTS400, write_attempted=True)
+        self.board = AsyncMock(spec=CTS400, write_attempted=False)
         self.board.read.side_effect = self.snapshot.copy
         self.coordinator = NilanCoordinator(self.hass, self.entry, self.board)
         self.entry.runtime_data = self.coordinator
@@ -149,13 +157,17 @@ class EntityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(filters.native_value, 180)
 
     async def test_write_and_readback_failures_remain_unavailable_until_read(self):
-        for method, translation in (
-            (self.board.set_fan_level, "write_failed"),
-            (self.board.read, "readback_failed"),
+        for method, error, translation in (
+            (
+                self.board.set_fan_level,
+                cts400.BoardError("reply lost", write_attempted=True),
+                "write_failed",
+            ),
+            (self.board.read, OSError("test link down"), "readback_failed"),
         ):
             with self.subTest(translation=translation):
                 old_effect = method.side_effect
-                method.side_effect = OSError("test link down")
+                method.side_effect = error
                 with (
                     # Hold back the read that follows, to see the state before it.
                     patch.object(self.coordinator, "async_refresh", AsyncMock()) as refresh,
@@ -321,7 +333,7 @@ class CommandOutcomeTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.coordinator.async_shutdown)
         await self.coordinator.async_refresh()
         self.entities = {}
-        for platform in (binary_sensor, fan, number, sensor):
+        for platform in (binary_sensor, fan, number, sensor, switch):
             await platform.async_setup_entry(self.hass, self.entry, self.add)
         self.available = []  # One item per notification.
         self.coordinator.async_add_listener(
@@ -335,8 +347,8 @@ class CommandOutcomeTests(unittest.IsolatedAsyncioTestCase):
         for key, unavailable in (
             ("alarm", {"alarm"}),
             ("filter_change", {"filter_change"}),
-            ("running", {"running", "ventilation"}),
-            ("fan_level_setpoint", {"fan_level_setpoint"}),
+            ("running", {"running", "ventilation", "boost"}),
+            ("fan_level_setpoint", {"fan_level_setpoint", "boost"}),
             ("season_threshold", {"season_threshold"}),
         ):
             with self.subTest(key=key):
@@ -435,3 +447,297 @@ class CommandOutcomeTests(unittest.IsolatedAsyncioTestCase):
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(self.unit.calls[-1], ("W", 51, 1))
         self.assertFalse(self.coordinator.last_update_success)
+
+
+class BoostTests(unittest.IsolatedAsyncioTestCase):
+    """A boost on the real board code. The unit starts at speed 2."""
+
+    async def asyncSetUp(self) -> None:
+        self.hass = HomeAssistant(self.enterContext(TemporaryDirectory()))
+        await ir.async_load(self.hass)
+        self.entry = make_entry()
+        self.unit = MemoryUnit()
+        await self.start_home_assistant()
+
+    async def start_home_assistant(self) -> None:
+        """Forget everything that is only in memory, as after a restart or a power cut."""
+        self.coordinator = NilanCoordinator(self.hass, self.entry, CTS400(self.unit))
+        self.entry.runtime_data = self.coordinator
+        self.addAsyncCleanup(self.coordinator.async_shutdown)
+        await self.coordinator.boost.async_load()
+        await self.coordinator.async_refresh()
+        entities = []
+        for platform in (number, sensor, switch):
+            await platform.async_setup_entry(self.hass, self.entry, entities.extend)
+        found = {entity.entity_description.key: entity for entity in entities}
+        self.switch, self.ends = found["boost"], found["boost_ends"]
+        self.duration = found["boost_duration"]
+        self.unit.calls.clear()
+
+    def check(self, *, on, back, level, writes) -> None:
+        self.assertEqual(
+            (
+                self.switch.is_on,
+                self.switch.extra_state_attributes["return_level"],
+                self.unit.holding[69],
+                self.unit.writes,
+            ),
+            (on, back, level, writes),
+        )
+        self.assertEqual(self.ends.native_value is not None, on)
+        self.unit.calls.clear()
+
+    def later(self, hours):
+        now = dt_util.utcnow() + timedelta(hours=hours)
+        return patch.object(dt_util, "utcnow", lambda: now)
+
+    async def fails(self, action) -> str:
+        with self.assertRaises(HomeAssistantError) as ctx:
+            await action
+        return ctx.exception.translation_key
+
+    async def test_it_goes_back_after_the_chosen_time_also_after_a_restart(self) -> None:
+        with patch.object(self.duration, "async_write_ha_state"):
+            await self.duration.async_set_native_value(3)
+        for restart in (False, True):
+            with self.subTest(restart=restart):
+                await self.switch.async_turn_on()
+                self.check(on=True, back=2, level=4, writes=[(69, 4)])
+                await self.switch.async_turn_on()  # A second tap doesn't extend it.
+                self.check(on=True, back=2, level=4, writes=[])
+                if restart:
+                    await self.start_home_assistant()
+                with self.later(2.9):
+                    await self.coordinator.async_refresh()
+                    self.check(on=True, back=2, level=4, writes=[])
+                with self.later(3.1):
+                    await self.coordinator.async_refresh()
+                    self.check(on=False, back=None, level=2, writes=[(69, 2)])
+
+    async def test_the_end_does_not_wait_for_the_next_poll(self) -> None:
+        self.coordinator.update_interval = None
+        self.coordinator.boost.hours = 0.1 / 3600
+        await self.switch.async_turn_on()
+        self.unit.calls.clear()
+        async with asyncio.timeout(5):
+            while not self.unit.writes:
+                await asyncio.sleep(0.05)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.check(on=False, back=None, level=2, writes=[(69, 2)])
+
+    async def test_ending_early_and_choosing_a_speed(self) -> None:
+        await self.switch.async_turn_on()
+        self.unit.calls.clear()
+        await self.switch.async_turn_off()
+        self.check(on=False, back=None, level=2, writes=[(69, 2)])
+        await self.switch.async_turn_off()
+        self.check(on=False, back=None, level=2, writes=[])
+
+        await self.switch.async_turn_on()
+        self.unit.calls.clear()
+        await self.coordinator.async_set_fan_level(3)
+        self.check(on=False, back=None, level=3, writes=[(69, 3)])
+
+        # On the unit's own panel. Nothing may be written afterwards.
+        await self.switch.async_turn_on()
+        self.unit.calls.clear()
+        self.unit.holding[69] = 1
+        await self.coordinator.async_refresh()
+        self.check(on=False, back=None, level=1, writes=[])
+
+    async def test_a_stopped_unit_is_left_alone_and_goes_back_when_it_runs(self) -> None:
+        for start in ("command", "panel"):
+            with self.subTest(start=start):
+                self.unit.calls.clear()
+                await self.switch.async_turn_on()
+                await self.coordinator.async_set_fan_level(0)
+                self.check(on=False, back=2, level=4, writes=[(69, 4), (70, 0)])
+                with self.later(48):
+                    await self.coordinator.async_refresh()
+                    self.check(on=False, back=2, level=4, writes=[])
+                    self.assertEqual(self.unit.holding[70], 0)
+                    if start == "command":
+                        await self.coordinator.async_turn_on()
+                    else:
+                        self.unit.holding[70] = 1
+                        await self.coordinator.async_refresh()
+                self.assertEqual((self.unit.holding[69], self.unit.holding[70]), (2, 1))
+                self.assertIsNone(self.coordinator.boost.return_level)
+
+        # Speed 4 chosen on purpose after the boost must stay.
+        await self.switch.async_turn_on()
+        await self.coordinator.async_set_fan_level(0)
+        await self.coordinator.async_set_fan_level(4)
+        await self.coordinator.async_refresh()
+        self.assertEqual((self.unit.holding[69], self.unit.holding[70]), (4, 1))
+
+    async def test_it_does_not_start_when_the_unit_is_not_ready(self) -> None:
+        for bank, address, value in (
+            ("holding", 70, 0), ("holding", 69, 4), ("inputs", 50, 1), ("inputs", 91, 1),
+        ):
+            registers = getattr(self.unit, bank)
+            with (
+                self.subTest(address=address),
+                patch.dict(registers, {address: value}),
+            ):
+                # The last poll didn't show it yet.
+                self.assertEqual(await self.fails(self.switch.async_turn_on()), "boost_not_ready")
+                self.assertEqual(self.unit.writes, [])
+                self.assertIsNone(self.coordinator.boost.return_level)
+
+    async def test_a_power_cut_or_lost_reply_while_starting_cannot_leave_speed_4(self) -> None:
+        write = self.unit.write_register
+
+        async def lost_after(address, value):
+            await write(address, value)
+            raise OSError("reply lost")
+
+        for restart in (False, True):
+            with self.subTest(restart=restart):
+                with (
+                    patch.object(self.unit, "write_register", lost_after),
+                    patch.object(self.coordinator, "async_refresh", AsyncMock()),
+                    self.assertLogs(self.coordinator.logger, "ERROR"),
+                ):
+                    self.assertEqual(await self.fails(self.switch.async_turn_on()), "write_failed")
+                    await self.hass.async_block_till_done(wait_background_tasks=True)
+                self.check(on=False, back=2, level=4, writes=[(69, 4)])
+                if restart:
+                    await self.start_home_assistant()
+                else:
+                    await self.coordinator.async_refresh()
+                self.assertEqual(self.unit.holding[69], 2)
+                self.assertIsNone(self.coordinator.boost.return_level)
+                self.unit.calls.clear()
+
+    async def test_a_failed_return_is_reported_and_tried_again(self) -> None:
+        def reported():
+            return [key for domain, key in ir.async_get(self.hass).issues if domain == DOMAIN]
+
+        async def ignored(address, value):
+            self.unit.calls.append(("W", address, value))
+
+        await self.switch.async_turn_on()
+        self.unit.calls.clear()
+        with self.later(7):
+            with (
+                patch.object(self.unit, "write_register", ignored),
+                self.assertLogs("custom_components.nilan_modbus.boost", "WARNING"),
+            ):
+                await self.coordinator.async_refresh()
+            self.assertTrue(self.coordinator.last_update_success, "readings must not go down with it")
+            self.check(on=False, back=2, level=4, writes=[(69, 2)])
+            self.assertEqual(reported(), [f"boost_not_ended_{self.entry.entry_id}"])
+            await self.coordinator.async_refresh()
+            self.check(on=False, back=None, level=2, writes=[(69, 2)])
+            self.assertEqual(reported(), [])
+        # Choosing a speed or removing the unit also clears the message.
+        for clear in (
+            lambda: self.coordinator.async_set_fan_level(4),
+            lambda: async_remove_entry(self.hass, self.entry),
+        ):
+            await self.coordinator.async_set_fan_level(2)
+            await self.switch.async_turn_on()
+            with (
+                self.later(7),
+                patch.object(self.unit, "write_register", ignored),
+                self.assertLogs("custom_components.nilan_modbus.boost", "WARNING"),
+            ):
+                await self.coordinator.async_refresh()
+            self.assertEqual(len(reported()), 1)
+            with self.later(7):
+                await clear()
+            self.assertEqual(reported(), [])
+
+    async def test_missing_readings_and_outages_do_not_end_it(self) -> None:
+        await self.switch.async_turn_on()
+        self.unit.calls.clear()
+        for address, odd in ((69, 9), (70, 9)):
+            with patch.dict(self.unit.holding, {address: odd}):
+                await self.coordinator.async_refresh()
+                self.assertFalse(self.switch.available)
+        with (
+            patch.object(self.unit, "read_input_registers", side_effect=OSError("down")),
+            self.assertLogs(self.coordinator.logger, "ERROR"),
+        ):
+            await self.coordinator.async_refresh()
+        self.assertTrue(self.duration.available)
+        self.unit.inputs[50] = 1  # An alarm doesn't end it either.
+        await self.coordinator.async_refresh()
+        self.check(on=True, back=2, level=4, writes=[])
+
+    async def test_removing_the_unit_removes_what_was_saved(self) -> None:
+        await self.switch.async_turn_on()
+        await async_remove_entry(self.hass, self.entry)
+        await self.start_home_assistant()
+        self.assertIsNone(self.coordinator.boost.return_level)
+
+    async def test_it_does_not_start_when_the_way_back_cannot_be_saved(self) -> None:
+        with (
+            patch(
+                "homeassistant.helpers.storage.write_utf8_file_atomic",
+                side_effect=WriteError("disk full"),
+            ),
+            self.assertLogs("homeassistant.helpers.storage", "ERROR"),
+        ):
+            self.assertEqual(await self.fails(self.switch.async_turn_on()), "boost_not_saved")
+        self.check(on=False, back=None, level=2, writes=[])
+        await self.switch.async_turn_on()
+        self.check(on=True, back=2, level=4, writes=[(69, 4)])
+
+    async def test_a_start_that_sent_nothing_leaves_a_later_choice_alone(self) -> None:
+        read = self.unit.read_holding_registers
+
+        async def lost(address, count):
+            if (address, count) == (70, 1):  # Only the command itself reads it alone.
+                raise OSError("link down")
+            return await read(address, count)
+
+        with patch.object(self.unit, "read_holding_registers", lost):
+            self.assertEqual(await self.fails(self.switch.async_turn_on()), "command_not_sent")
+        self.unit.holding[69] = 4  # On the panel.
+        await self.coordinator.async_refresh()
+        self.check(on=False, back=None, level=4, writes=[])
+
+    async def test_an_interrupted_start_that_sent_nothing_keeps_the_readings(self) -> None:
+        await self.coordinator.async_set_fan_level(3)  # An earlier command that did write.
+        notified = []
+        self.coordinator.async_add_listener(
+            lambda: notified.append(self.coordinator.last_update_success)
+        )
+
+        async def hang(address, count):
+            await asyncio.Event().wait()
+
+        with (
+            patch.object(self.unit, "read_input_registers", hang),
+            patch("custom_components.nilan_modbus.coordinator._COMMAND_TIMEOUT", 0.05),
+        ):
+            self.assertEqual(await self.fails(self.switch.async_turn_on()), "command_not_sent")
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(notified, [])
+
+    async def test_taps_that_overlap(self) -> None:
+        await asyncio.gather(self.switch.async_turn_on(), self.switch.async_turn_on())
+        self.check(on=True, back=2, level=4, writes=[(69, 4)])
+        await self.switch.async_turn_off()
+        self.unit.calls.clear()
+        await asyncio.gather(self.switch.async_turn_on(), self.switch.async_turn_off())
+        self.check(on=False, back=None, level=2, writes=[(69, 4), (69, 2)])
+
+    async def test_a_damaged_file_does_not_stop_the_unit(self) -> None:
+        path = Path(self.hass.config.path(".storage", f"{DOMAIN}.{self.entry.entry_id}"))
+        good = {"hours": 3, "return_level": 2, "ends": "2126-01-01T00:00:00+00:00"}
+        for change in ({"hours": 0}, {"return_level": 4}, {"ends": "soon"}, {"ends": 5}, None):
+            with self.subTest(change=change):
+                data = None if change is None else {**good, **change}
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(json.dumps({"version": 1, "minor_version": 1, "key": "", "data": data}))
+                if data is None:
+                    await self.start_home_assistant()
+                else:
+                    with self.assertLogs("custom_components.nilan_modbus.boost", "ERROR"):
+                        await self.start_home_assistant()
+                self.assertTrue(self.coordinator.last_update_success)
+                self.check(on=False, back=None, level=2, writes=[])
+                self.assertEqual(self.duration.native_value, 6)

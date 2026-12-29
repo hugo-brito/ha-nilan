@@ -1,4 +1,4 @@
-"""The two verified writable CTS400 settings."""
+"""The two verified writable CTS400 settings, and how long a boost lasts."""
 
 from math import isclose, isfinite
 
@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .boost import MAX_HOURS, MIN_HOURS
 from .const import DOMAIN
 from .coordinator import NilanConfigEntry
 from .entity import NilanReadingEntity
@@ -37,6 +38,15 @@ NUMBERS = (
         entity_category=EntityCategory.CONFIG,
     ),
 )
+_BOOST_DURATION = NumberEntityDescription(
+    key="boost_duration",
+    native_min_value=MIN_HOURS,
+    native_max_value=MAX_HOURS,
+    native_step=1,
+    native_unit_of_measurement=UnitOfTime.HOURS,
+    device_class=NumberDeviceClass.DURATION,
+    entity_category=EntityCategory.CONFIG,
+)
 
 
 async def async_setup_entry(
@@ -48,6 +58,7 @@ async def async_setup_entry(
     async_add_entities(
         NilanNumber(entry.runtime_data, description) for description in NUMBERS
     )
+    async_add_entities([NilanBoostDuration(entry.runtime_data, _BOOST_DURATION)])
 
 
 class NilanNumber(NilanReadingEntity, NumberEntity):
@@ -82,10 +93,28 @@ class NilanNumber(NilanReadingEntity, NumberEntity):
                     "unit": str(self.native_unit_of_measurement),
                 },
             )
-        value = minimum + round((value - minimum) / step) * step
+        await self._async_set(minimum + round((value - minimum) / step) * step)
+
+    async def _async_set(self, value: float) -> None:
         if self.entity_description.key == "season_threshold":
             await self.coordinator.async_set_season_threshold(value)
         elif self.entity_description.key == "filter_interval":
             await self.coordinator.async_set_filter_interval(int(value))
         else:
             raise ValueError(f"Unsupported CTS400 setting: {self.entity_description.key}")
+
+
+class NilanBoostDuration(NilanNumber):
+    """A setting of Home Assistant, not of the unit, so it needs no connection."""
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.boost.hours
+
+    async def _async_set(self, value: float) -> None:
+        await self.coordinator.boost.async_set_hours(int(value))
+        self.async_write_ha_state()

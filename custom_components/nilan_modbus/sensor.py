@@ -1,5 +1,7 @@
 """CTS400 readings. Physical fan level and requested level are distinct."""
 
+from datetime import datetime
+
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -16,7 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import NilanConfigEntry
-from .entity import NilanReadingEntity
+from .entity import NilanEntity, NilanReadingEntity
 
 PARALLEL_UPDATES = 0  # One coordinator polls the whole device.
 
@@ -82,6 +84,10 @@ OPTIONAL_SENSORS = (
     ),
 )
 
+_BOOST_ENDS = SensorEntityDescription(
+    key="boost_ends", device_class=SensorDeviceClass.TIMESTAMP
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -91,6 +97,7 @@ async def async_setup_entry(
     """Add the standard readings; only add accessories actually seen on the board."""
     coordinator = entry.runtime_data
     async_add_entities(NilanSensor(coordinator, description) for description in SENSORS)
+    async_add_entities([NilanBoostEnds(coordinator, _BOOST_ENDS)])
     added: set[str] = set()
 
     @callback
@@ -118,3 +125,12 @@ class NilanSensor(NilanReadingEntity, SensorEntity):
     @property
     def native_value(self) -> int | float | None:
         return self.coordinator.data.get(self.entity_description.key)
+
+
+class NilanBoostEnds(NilanEntity, SensorEntity):
+    """When the unit goes back to its earlier speed. Unknown without a boost."""
+
+    @property
+    def native_value(self) -> datetime | None:
+        boost = self.coordinator.boost
+        return boost.ends if boost.active else None

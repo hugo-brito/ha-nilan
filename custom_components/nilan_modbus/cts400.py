@@ -274,6 +274,18 @@ class CTS400:
             await io.expect(70, 1)
             await io.expect(69, level)
 
+    async def replace_level(self, current: int, level: int) -> bool:
+        """Change the speed only if the unit still runs at the given one. Never starts it."""
+        async with self._transaction(command=True) as io:
+            if (
+                await io.value("H", 70, 0, 1) == 0
+                or await io.value("H", 69, 1, 4) != current
+            ):
+                return False
+            await io.write(69, level)
+            await io.expect(69, level)
+            return True
+
     async def set_season_threshold(self, value: float) -> None:
         """Set the summer/winter threshold, not a target room temperature."""
         # Check bounds before arithmetic (also rejects infinities/NaN and huge ints).
