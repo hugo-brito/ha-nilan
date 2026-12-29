@@ -1,22 +1,68 @@
 # Nilan CTS400 (ES1077) for Home Assistant
 
-A community integration for Nilan devices, currently supporting ventilation units with a **CTS400 / ES1077 controller**. It uses Home Assistant's local Modbus connection. It is not a Nilan product and does not include or replace the separate CTS602 integration. Contributions for other controllers are welcome; include the controller model, firmware, and hardware test results.
+Home Assistant integration for Nilan ventilation units with a **CTS400 / ES1077 controller**.
 
-The reference hardware is a Comfort 250 Top, controller firmware 1.0, using a Waveshare RS485 TO ETH (B) gateway. The register map and verified-control behavior come from an existing installation. This standalone package has a separate release and hardware acceptance process; those are not the same claim.
+Reads and controls the unit over its local Modbus connection - no cloud and no account. It comes with a [dashboard](#dashboard).
 
-## Installation and setup
+![The dashboard on a wide screen, with a simulated unit](docs/dashboard.png)
 
-The integration is in the Home Assistant Marketplace. Open it with this [direct link](https://my.home-assistant.io/redirect/marketplace_repository/?owner=hugo-brito&repository=ha-nilan&category=integration), or find it yourself:
+## Features
 
-1. On Home Assistant 2026.12.2 or newer, open **Settings > Marketplace > Browse** and search for **Nilan**. Choose **Nilan CTS400 (ES1077)**. Connect GitHub if prompted. If you have Nilan's own internet gateway instead of a Modbus connection, look at [Genvex Connect](https://github.com/superrob/genvexconnect).
-2. Install the integration and restart Home Assistant.
-3. Choose **Settings > Devices & services > Add integration > Nilan CTS400 (ES1077)**.
-4. Confirm the controller model from its label. A reply to a Modbus read proves the endpoint is reachable, not which controller is attached. For a TCP gateway, enter its local address, TCP port and unit ID; use Modbus TCP, not raw serial forwarding. For a directly attached RS485 adapter, select its serial device in HA. The serial connection uses Modbus RTU at 19200 baud, 8E1. The reference controller uses unit ID 30.
+- Ventilation speed: off or level 1 to 4, and the level the unit really runs at
+- Outdoor, supply, extract and exhaust air temperatures
+- Humidity, and CO2 or VOC if the unit has the sensor
+- Winter mode, bypass, de-icing, after-heater and alarms
+- Filter countdown, filter change interval and a button that resets the timer
+- Season threshold
+- A ready-made dashboard, if you want it
+- More than one unit
 
-That gives you the unit's readings and controls. The [dashboard](#dashboard) comes along with the installation, but you choose whether to add it.
+This is a community project, not a Nilan product. It has been tested on a Comfort 250 Top with controller firmware 1.0, through a Waveshare RS485 TO ETH (B) gateway. Contributions for other controllers are welcome; include the controller model, firmware, and hardware test results.
 
-No separate Modbus YAML or Python package installation is required. Do not configure two control paths for the same unit.
+## Requirements
 
+- Home Assistant 2026.12.2 or newer
+- A Nilan unit with a CTS400 / ES1077 controller. Check the label on the controller.
+- A Modbus connection to the unit: a Modbus TCP gateway, or an RS485 adapter connected to Home Assistant
+
+Do you have Nilan's own internet gateway instead? Then look at [Genvex Connect](https://github.com/superrob/genvexconnect).
+
+## Installation
+
+### Marketplace (recommended)
+
+Nilan CTS400 (ES1077) is in the Marketplace catalog.
+
+1. Go to **Settings** > **Marketplace**
+2. Search for **Nilan CTS400 (ES1077)**, open it, and select **Install**
+
+When the installation is done, the integration setup opens. Updates need a restart, which the Marketplace offers as a repair.
+
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=hugo-brito&repository=ha-nilan&category=integration)
+
+### Manual
+
+1. Copy `custom_components/nilan_modbus/` into your Home Assistant `config/custom_components/` directory
+2. Restart Home Assistant
+
+## Setup
+
+Is something else already reading or controlling this unit, such as Modbus YAML or another integration? Turn that off first. See [Moving from another installation](#moving-from-another-installation).
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=nilan_modbus)
+
+Or manually:
+
+1. Go to **Settings** > **Devices & services** > **Add integration**
+2. Search for **Nilan CTS400 (ES1077)**
+3. Choose the connection, and confirm the controller model from its label. A reply only proves that something answers, not which controller it is.
+4. Enter the connection details:
+   - **Modbus TCP gateway:** its local address, TCP port and unit ID. Use Modbus TCP, not raw serial forwarding.
+   - **RS485 adapter:** its serial device and unit ID. The connection uses Modbus RTU at 19200 baud, 8E1.
+
+The tested controller uses unit ID 30, which is also the default.
+
+The last screen tells you where to add the [dashboard](#dashboard). It's optional.
 ## What the controls mean
 
 - **Ventilation:** stopped or one of four requested levels. A 50% request means level 2. The requested setting and the **reported physical fan level** are separate: the controller can run at a different level. A successful command means the setting was read back, not that the fan physically reached that speed.
@@ -30,8 +76,6 @@ No separate Modbus YAML or Python package installation is required. Do not confi
 
 The integration comes with a dashboard for the unit: speed, temperatures, humidity, modes, filter and alarms.
 
-![The dashboard on a wide screen](docs/dashboard.png)
-
 | On a phone | When the filters are due |
 | --- | --- |
 | ![The dashboard on a phone](docs/dashboard-phone.png) | ![The filter banner with its confirm button](docs/dashboard-filter.png) |
@@ -39,7 +83,7 @@ The integration comes with a dashboard for the unit: speed, temperatures, humidi
 The pictures show a simulated unit with invented values.
 
 1. After adding your first unit, or updating from a version without the dashboard, **reload the page** in your browser, or restart the app.
-2. Open **Settings > Dashboards > Add dashboard** and choose **Nilan CTS400** under **Community dashboards**.
+2. Go to **Settings** > **Dashboards** > **Add dashboard** and choose **Nilan CTS400** under **Community dashboards**.
 
 It finds the unit by itself, also after you rename its entities. With more units, each gets its own tab, named after its device. The page is in English only.
 
