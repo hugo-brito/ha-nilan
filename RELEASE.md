@@ -135,7 +135,7 @@ The running reference system uses a native Modbus YAML package plus a verified-c
 - Failed or missing reads must not turn into zero, an all-clear alarm, a successful command, or a stale available entity.
 - Probe and poll without writing. Do not select or probe other board families or search the network. A manually confirmed board type plus a successful read does not prove the device's identity.
 - A new config-entry domain cannot preserve existing history, trigger IDs, or dashboards by magic. Test migration and rollback without deleting old registry entries.
-- Public telemetry, supported commands and a dashboard for them belong here. Private notification routing, automations, boost scripts, credentials, IDs and backups do not. Changes to other models and installer writes require separate evidence and must not be inferred from register names. The filter reset (H51) was confirmed on the reference unit first.
+- Public telemetry, supported commands and a dashboard for them belong here. Private notification routing, automations, credentials, IDs and backups do not. Changes to other models and installer writes require separate evidence and must not be inferred from register names. The filter reset (H51) was confirmed on the reference unit first.
 
 Future controller support should add a tested board implementation behind the shared Modbus connection. Do not add a generic driver framework or board picker before there is a second verified board.
 

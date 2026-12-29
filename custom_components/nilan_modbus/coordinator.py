@@ -5,12 +5,13 @@ import logging
 from collections.abc import Awaitable, Callable
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from modbus_connection import ModbusError
 
+from .boost import BOOST_LEVEL, Boost
 from .const import CONF_UNIT_ID, DOMAIN, MODEL, POLL_INTERVAL
 from .cts400 import CTS400, BoardError, NoFilterIntervalError
 
@@ -55,15 +56,49 @@ class NilanCoordinator(DataUpdateCoordinator[Snapshot]):
             model=MODEL,
             name=f"Nilan CTS400 (unit {entry.data[CONF_UNIT_ID]})",
         )
+        self.boost = Boost(hass, entry.entry_id, self._read_soon)
+
 
     async def _async_update_data(self) -> Snapshot:
         async with self._board_lock:
             if self._unloading:
                 raise UpdateFailed("The CTS400 entry is unloading")
             try:
-                return await self._board.read()
+                return await self._async_settle_boost(await self._board.read())
             except _IO_ERRORS as err:
                 raise UpdateFailed(str(err)) from err
+
+    async def _async_settle_boost(self, snapshot: Snapshot) -> Snapshot:
+        """Compare every reading with the boost: put the speed back, or forget the boost.
+
+        Works from what the unit reports, so a restart, a lost connection or a
+        change on the unit's own panel can't make it miss the end.
+        """
+        boost = self.boost
+        if boost.return_level is None:
+            return snapshot
+        if (
+            boost.over
+            and snapshot.get("running") is True
+            and snapshot.get("fan_level_setpoint") == BOOST_LEVEL
+        ):
+            try:
+                await self._board.replace_level(BOOST_LEVEL, boost.return_level)
+            except BoardError as err:
+                # The next reading tries again. The other readings still count.
+                boost.report_not_ended(err)
+            snapshot = await self._board.read()
+
+        level = snapshot.get("fan_level_setpoint")
+        if level is None or "running" not in snapshot:
+            return snapshot  # A missing reading is not a change by someone.
+        if level != BOOST_LEVEL:
+            await boost.async_forget()
+        elif not snapshot["running"] and boost.active:
+            # Stopping ends a boost. The unit keeps the boost's speed for its next
+            # start, and only then goes back: a stopped unit is left alone.
+            await boost.async_finish()
+        return snapshot
 
     async def _async_write(self, command: Callable[[], Awaitable[None]]) -> None:
         self._check_writable()
@@ -84,10 +119,12 @@ class NilanCoordinator(DataUpdateCoordinator[Snapshot]):
                     raise TimeoutError
 
                 failure_key = "write_failed"
+                # A command that starts with a read must not inherit the last one's.
+                self._board.write_attempted = False
                 await command()
                 failure_key = "readback_failed"
                 snapshot = await self._board.read()
-                self.async_set_updated_data(snapshot)
+                self.async_set_updated_data(await self._async_settle_boost(snapshot))
         except _IO_ERRORS as err:
             if failure_key is None:
                 # The command timed out in our queue: no board I/O occurred
@@ -124,9 +161,13 @@ class NilanCoordinator(DataUpdateCoordinator[Snapshot]):
     def _distrust_readings(self, err: Exception) -> None:
         """Mark the entities unavailable and read again now, not at the next poll."""
         self.async_set_update_error(err)
+        self._read_soon()
+
+    @callback
+    def _read_soon(self) -> None:
         assert self.config_entry is not None
         self.config_entry.async_create_background_task(
-            self.hass, self.async_refresh(), f"{self.name} - read after failed command"
+            self.hass, self.async_refresh(), f"{self.name} - read now"
         )
 
     def _check_writable(self) -> None:
@@ -147,8 +188,55 @@ class NilanCoordinator(DataUpdateCoordinator[Snapshot]):
         async with self._board_lock:
             await self.async_shutdown()
 
+    async def async_shutdown(self) -> None:
+        self.boost.cancel_timer()
+        await super().async_shutdown()
+
+    async def async_start_boost(self) -> None:
+        async def start() -> None:
+            if self.boost.active:
+                return  # A second tap.
+            snapshot = await self._board.read()
+            level = snapshot.get("fan_level_setpoint")
+            if (
+                level is not None
+                and level < BOOST_LEVEL
+                and snapshot.get("running") is True
+                and snapshot.get("alarm") is False
+                and snapshot.get("deicing") is False
+            ):
+                await self.boost.async_prepare(int(level))
+                try:
+                    if await self._board.replace_level(int(level), BOOST_LEVEL):
+                        await self.boost.async_begin()
+                        return
+                except (BoardError, asyncio.CancelledError):
+                    if not self._board.write_attempted:
+                        await self.boost.async_forget()
+                    raise
+                await self.boost.async_forget()
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="boost_not_ready"
+            )
+
+        await self._async_write(start)
+
+    async def async_end_boost(self) -> None:
+        async def end() -> None:
+            # Decided here, because a start may have been ahead in the queue.
+            if self.boost.active:
+                await self.boost.async_finish()
+
+        # The reading after every command puts the speed back.
+        await self._async_write(end)
     async def async_set_fan_level(self, level: int) -> None:
-        await self._async_write(lambda: self._board.set_fan_level(level))
+        async def set_level() -> None:
+            await self._board.set_fan_level(level)
+            if level and self.boost.over:
+                # Chosen after the boost, so it replaces the speed to return to.
+                await self.boost.async_forget()
+
+        await self._async_write(set_level)
 
     async def async_turn_on(self) -> None:
         await self._async_write(self._board.turn_on)

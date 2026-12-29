@@ -68,35 +68,17 @@ rename instead of building it again.
 
 ### Options
 
-Edited under **Edit dashboard**. Both are optional.
+Edited under **Edit dashboard**. `device` limits the dashboard to one unit. A wrong or unknown
+option shows a message that names the option and never repeats its value.
 
-```yaml
-type: custom:nilan-cts400
-device: 0123456789abcdef
-boost:
-  script: script.my_boost
-  timer: timer.my_boost
-  preset: input_select.my_boost_preset
-```
-
-- `device` limits the dashboard to one unit.
-- `boost` shows a boost that the owner built. The script starts it. The preset is `none`
-  when no boost is active, and otherwise the speed to return to (`1`, `2` or `3`).
-  Canceling the timer ends it and restores the speed.
-- With more than one unit, `boost` needs `device`. For boost on two units, make two
-  dashboards.
-- Nothing is detected by name. A wrong option shows a message that names the option and
-  never repeats its value.
-
-The integration has no boost of its own. A script can't do it safely in a home with other
-fans, so it isn't offered as an example.
-
+Version 0.3 also had a `boost` option for a boost that the owner built. The integration has its own
+since 0.4, so that option only shows a message that it can go.
 ## The page
 
 | Section | Cards |
 | --- | --- |
 | Attention, only when needed | Filter change, alarm, or no alarm reading. **I've changed the filters**, confirmed |
-| Control | Reported level, set speed, lower, raise, boost if configured, status line, details |
+| Control | Reported level, set speed, lower, raise, boost, status line, details |
 | Airflow temperatures | Outdoor, supply, extract, exhaust |
 | Humidity and fans | Humidity, 24-hour average (built-in statistic card), fans, CO2 and VOC if fitted |
 | Modes | Season threshold, winter mode, de-icing, bypass, after-heater while it heats |
@@ -122,7 +104,11 @@ Rules:
   price: if someone stopped the unit elsewhere within the last minute, **Lower** starts it again.
 - Action tiles define their action once and set `icon_tap_action: none`. On **Set speed**, a tap
   on the icon would otherwise stop the unit.
-- The timer tiles block the timer's own dialog, because it can pause the timer.
+- **Boost to 4** shows the duration setting, but a tap starts the boost. It is hidden while a boost can't
+  start. For an alarm, de-icing or a stopped unit, the status line says why.
+- Boost itself lives in the integration, not in the page. The speed to return to is saved before the unit
+  goes to speed 4, so a restart or a power cut can't leave it there. Every reading is compared with the
+  boost: another speed ends it, and a stopped unit is never started.
 - The humidity colors show how the unit reacts. Blue: it slows down. Green: it runs as set. Red: it speeds
   up. Yellow: once faster, it stays faster until humidity is below this.
   - Blue is below 30 %, which Nilan documents as the factory setting.
@@ -138,11 +124,10 @@ Rules:
 
 ## Safety
 
-- Names go into plain card fields, never into templates. The IDs in `boost` must match their
-  domain and `[a-z0-9_]`.
+- Names go into plain card fields, never into templates.
 - No network requests, no storage.
 - The page calls only `fan.increase_speed`, `fan.decrease_speed` and `fan.set_percentage`, `button.press` on the reset
-  button, `script.turn_on` on the configured script and `timer.cancel` on the configured timer. The speed and number
+  button, and `switch.turn_on` and `switch.turn_off` on the boost. The speed and number
   tiles use Home Assistant's own controls.
 - Anyone who can open the page can control the unit. The README says so.
 

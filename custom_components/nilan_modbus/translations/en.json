@@ -68,6 +68,7 @@
       "alarm_code_1": { "name": "Alarm code 1" },
       "alarm_code_2": { "name": "Alarm code 2" },
       "alarm_code_3": { "name": "Alarm code 3" },
+      "boost_ends": { "name": "Boost ends" },
       "co2": { "name": "Carbon dioxide" },
       "voc": { "name": "Volatile organic compounds" }
     },
@@ -85,10 +86,20 @@
     },
     "number": {
       "season_threshold": { "name": "Season changeover threshold" },
-      "filter_interval": { "name": "Filter change interval" }
+      "filter_interval": { "name": "Filter change interval" },
+      "boost_duration": { "name": "Boost duration" }
     },
     "button": {
       "reset_filter": { "name": "Reset filter timer" }
+    },
+    "switch": {
+      "boost": { "name": "Boost" }
+    }
+  },
+  "issues": {
+    "boost_not_ended": {
+      "title": "Check the ventilation speed",
+      "description": "The boost is over, but the CTS400 did not confirm the return to speed {level}. Home Assistant tries again every minute, and this message disappears when it works."
     }
   },
   "exceptions": {
@@ -97,6 +108,12 @@
     },
     "command_not_sent": {
       "message": "The CTS400 did not return valid readings for this command. No command was sent."
+    },
+    "boost_not_ready": {
+      "message": "Boost did not start. The unit must be running at speed 1 to 3, without an alarm or de-icing."
+    },
+    "boost_not_saved": {
+      "message": "Boost did not start, because Home Assistant could not save the speed to return to. Check its free disk space."
     },
     "no_filter_interval": {
       "message": "The filter change interval is 0 days, so the timer cannot be reset. No command was sent. Set an interval first."

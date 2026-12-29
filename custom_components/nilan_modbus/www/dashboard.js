@@ -44,35 +44,21 @@
 
   // ---- Options ----
 
-  const BOOST_DOMAINS = { script: "script", timer: "timer", preset: "input_select" };
-
-  /** Return the units to show, a usable boost or nothing, and what is wrong. */
+  /** Return the units to show, and what is wrong. */
   const readOptions = (config, all) => {
     const problems = [];
     if (Object.keys(config).some((key) => !["type", "device", "boost"].includes(key))) {
-      problems.push("An unknown option was ignored. The options are `device` and `boost`.");
+      problems.push("An unknown option was ignored. The only option is `device`.");
+    }
+    if (config.boost) {
+      problems.push("The `boost` option isn't used anymore. The integration now has its own boost, so remove it.");
     }
     let units = all;
     if (config.device) {
       if (all.includes(config.device)) units = [config.device];
       else problems.push("The `device` option doesn't match a Nilan CTS400.");
     }
-    let boost;
-    if (config.boost) {
-      const { script, timer, preset } = config.boost;
-      const given = { script, timer, preset };
-      const valid = Object.keys(BOOST_DOMAINS).every((key) =>
-        new RegExp(`^${BOOST_DOMAINS[key]}\\.[a-z0-9_]+$`).test(given[key])
-      );
-      if (!valid) {
-        problems.push("Boost is hidden. The `boost` option needs a `script`, a `timer` and a `preset`.");
-      } else if (units.length > 1) {
-        problems.push("Boost is hidden. With more than one unit, `boost` needs the `device` option too.");
-      } else {
-        boost = given;
-      }
-    }
-    return { units, boost, problems };
+    return { units, problems };
   };
   // ---- Small builders ----
 
@@ -229,62 +215,55 @@ ${alert("warning", "Time to change the filters", `Switch the unit off, replace t
     deicing: e["binary_sensor.deicing"],
   });
 
-  const boostCards = (e, boost) => {
+  const boostCards = (e) => {
+    const boost = e["switch.boost"];
+    if (!boost) return [];
     const need = boostNeeds(e);
-    const active = [is(boost.preset, ["1", "2", "3"]), is(boost.timer, "active")];
-    // The timer's own dialog could pause it, and nothing would restore the speed.
-    const locked = { hold_action: NONE, double_tap_action: NONE };
+    const ends = e["sensor.boost_ends"];
+    const duration = e["number.boost_duration"];
+    const active = [is(boost, "on")];
     return [
       Object.values(need).every(Boolean) &&
         when(
           [
-            is(boost.preset, "none"),
-            is(boost.timer, "idle"),
-            is(boost.script, "off"),
+            is(boost, "off"),
             is(need.running, "on"),
             is(need.setpoint, ["1", "2", "3"]),
             is(need.level, LEVELS),
             is(need.alarm, "off"),
             is(need.deicing, "off"),
           ],
-          // Not as an action of its own: that name stays the same when the script is renamed.
-          button(boost.script, "Boost", "mdi:fan-plus", "script.turn_on", boost.script),
+          {
+            // Shows how long it takes, but a tap starts the boost.
+            ...button(duration || boost, "Boost to 4", "mdi:fan-plus", "switch.turn_on", boost),
+            hide_state: !duration,
+          },
           { columns: 12, rows: 1 }
         ),
-      when(
-        active,
-        tile(boost.timer, "Time left", "mdi:timer-outline", {
-          tap_action: NONE,
-          icon_tap_action: NONE,
-          ...locked,
-        }),
-        HALF_ROW
-      ),
-      when(
-        active,
-        {
-          ...button(boost.timer, "End boost", "mdi:fan-minus", "timer.cancel", boost.timer),
-          ...locked,
-        },
-        HALF_ROW
-      ),
+      ends && when(active, tile(ends, "Boost ends", "mdi:timer-outline"), HALF_ROW),
+      when(active, button(boost, "End boost", "mdi:fan-minus", "switch.turn_off", boost), HALF_ROW),
     ];
   };
 
   /** One line about what isn't obvious from the cards above it. Often empty. */
-  const statusLine = (e, boost) => {
+  const statusLine = (e) => {
     const { running, setpoint, level, alarm, deicing } = boostNeeds(e);
+    const boost = e["switch.boost"];
+    const ends = e["sensor.boost_ends"];
     const parts = [];
     if (boost) {
-      parts.push(`{% set back = states('${boost.preset}') %}
-{% if is_state('${boost.script}', 'on') %}
-**Starting boost** · Waiting for confirmation.
-{% elif back in ['1', '2', '3'] and is_state('${boost.timer}', 'active') %}
-**Boost active** · Returns to speed **{{ back }}**.
-{% elif back in ['1', '2', '3'] %}
-**Ending boost** · Waiting for speed **{{ back }}**.
-{% elif back != 'none' or not has_value('${boost.timer}') or not has_value('${boost.script}') %}
-**Boost unavailable:** check the \`boost\` option of this dashboard.${
+      const until = ends
+        ? ` until **{{ as_timestamp(states('${ends}'), 0) | timestamp_custom('%H:%M') }}**`
+        : "";
+      parts.push(`{% set back = state_attr('${boost}', 'return_level') %}
+{% if is_state('${boost}', 'on') %}
+**Boost active**${until} · Returns to speed **{{ back }}**.${
+        running
+          ? `
+{% elif back and is_state('${running}', 'on') %}
+**Ending boost** · Waiting for speed **{{ back }}**.`
+          : ""
+      }${
         alarm
           ? `
 {% elif is_state('${alarm}', 'on') %}
@@ -305,11 +284,12 @@ ${alert("warning", "Time to change the filters", `Switch the unit off, replace t
     if (running && setpoint && level) {
       parts.push(`{% set run = states('${running}') %}
 {% set speed = states('${setpoint}') %}
+{% set next = ${boost ? `state_attr('${boost}', 'return_level') or speed` : "speed"} %}
 {% set actual = states('${level}') %}
 {% if run not in ['on', 'off'] or speed not in ['1', '2', '3', '4'] %}
 **Control unavailable:** no reading of the run setting or the requested speed.
 {% elif run == 'off' and actual == '0' %}
-Stopped. **Raise** starts it at speed **{{ speed }}**.
+Stopped. **Raise** starts it at speed **{{ next }}**.
 {% elif run == 'off' and actual in ['1', '2', '3', '4'] %}
 Set to stop. The unit still reports level **{{ actual }}**.
 {% elif run == 'on' and actual == '0' %}
@@ -339,7 +319,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
     ];
   };
 
-  const control = (e, boost) => {
+  const control = (e) => {
     const fan = e["fan.ventilation"];
     const level = e["sensor.fan_level"];
     const cards = level ? levelGauge(level, e["binary_sensor.running"]) : [];
@@ -354,17 +334,16 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
         ...lowerButton(fan, e["sensor.fan_level_setpoint"], e["binary_sensor.running"]),
         button(fan, "Raise", "mdi:fan-chevron-up", "fan.increase_speed", fan)
       );
-      if (boost) cards.push(...boostCards(e, boost));
-      cards.push(statusLine(e, boost));
+      cards.push(...boostCards(e), statusLine(e));
     }
     cards.push(
       text(
         details(
           "Control details",
           "**Set speed** is what you ask for. **Lower** at 1 stops the unit, and **Raise** starts it again at the last speed. The level at the top is what the unit reports. It can differ, because the unit can adjust the speed itself.",
-          ...(boost
+          ...(e["switch.boost"]
             ? [
-                "**Boost** starts your own script. It is offered only while the unit runs at speed 1-3, without an alarm or de-icing.",
+                "**Boost** runs the unit at speed 4 for some hours and then goes back to the speed it had. Choosing another speed ends it. It is offered only while the unit runs at speed 1-3, without an alarm or de-icing. Change how long it takes on the unit's device page.",
               ]
             : []),
           "Readings update every minute and right after a command. Each command is checked by reading the setting back, which doesn't measure airflow. If a command fails, an error shows for a few seconds. If its result is uncertain, everything is unavailable until the next reading. Check the speed before you try again. While the unit can't be reached, the controls do nothing.",
@@ -604,7 +583,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
       return due || ["entities", "devices"].some((registry) => before[registry] !== now[registry]);
     }
 
-    static async generate({ device, boost, problems = [] }, hass) {
+    static async generate({ device, problems = [] }, hass) {
       const e = findEntities(hass, device);
       if (!Object.keys(e).length) return message(NO_UNIT);
       generated.set(device, Date.now());
@@ -620,7 +599,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
             cards: [text(problems.join("\n\n"), { grid_options: FULL })],
           },
           attention(e),
-          control(e, boost),
+          control(e),
           temperatures(e),
           air(e, average),
           modes(e),
@@ -633,7 +612,7 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
 
   class NilanDashboardStrategy extends HTMLElement {
     static async generate(config, hass) {
-      const { units, boost, problems } = readOptions(config, findUnits(hass));
+      const { units, problems } = readOptions(config, findUnits(hass));
       if (!units.length) return { views: [message(NO_UNIT)] };
       const names = units.map((id) => deviceName(hass, id));
       return {
@@ -647,7 +626,6 @@ Set to speed **{{ speed }}**. The unit reports level **0**.
             strategy: {
               type: `custom:${TYPE}`,
               device: id,
-              ...(boost && { boost }),
               ...(problems.length > 0 && { problems }),
             },
           };

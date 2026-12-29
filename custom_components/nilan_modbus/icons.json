@@ -1,0 +1,37 @@
+{
+  "entity": {
+    "sensor": {
+      "extract_fan": { "default": "mdi:home-export-outline" },
+      "supply_fan": { "default": "mdi:home-import-outline" },
+      "after_heater_percent": { "default": "mdi:radiator" },
+      "fan_level": { "default": "mdi:fan" },
+      "fan_level_setpoint": { "default": "mdi:fan" },
+      "filter_days_remaining": { "default": "mdi:air-filter" },
+      "alarm_status": { "default": "mdi:alert-circle-outline" },
+      "alarm_code_1": { "default": "mdi:alert-circle-outline" },
+      "alarm_code_2": { "default": "mdi:alert-circle-outline" },
+      "alarm_code_3": { "default": "mdi:alert-circle-outline" },
+      "boost_ends": { "default": "mdi:timer-outline" }
+    },
+    "binary_sensor": {
+      "bypass_open": { "default": "mdi:valve" },
+      "filter_change": { "default": "mdi:air-filter" },
+      "winter_mode": { "default": "mdi:snowflake" },
+      "after_heating": { "default": "mdi:radiator" },
+      "deicing": { "default": "mdi:snowflake-melt" },
+      "running": { "default": "mdi:fan", "state": { "off": "mdi:fan-off" } },
+      "alarm": { "default": "mdi:alert" }
+    },
+    "number": {
+      "season_threshold": { "default": "mdi:sun-snowflake-variant" },
+      "filter_interval": { "default": "mdi:air-filter" },
+      "boost_duration": { "default": "mdi:timer-outline" }
+    },
+    "button": {
+      "reset_filter": { "default": "mdi:restart" }
+    },
+    "switch": {
+      "boost": { "default": "mdi:fan-plus" }
+    }
+  }
+}

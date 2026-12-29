@@ -14,45 +14,46 @@ const PATH = "/dashboard-ventilation";
 const unit = units[30];
 
 // Texts that only belong to some states. A state must show its own and none of the others.
-// "oost" stands for Boost and boost, which nobody configured here.
 const NOTICES = [
   "Ventilation alarm", "Time to change the filters", "Checking the alarm", "Alarm status unavailable",
   "Alarms can't be fully shown", "Current level unavailable", "Control unavailable", "Unavailable",
   "Stopped.", "Set to stop.", "Set to speed", "The filter timer is off.", "After-heater",
-  "I've changed the filters", "oost", "undefined", "NaN",
+  "I've changed the filters", "Boost active", "Ending boost", "End boost", "Boost ends", "Boost unavailable",
+  "Boost can't", "undefined", "NaN",
 ];
 const NORMAL = [
-  "2 Running now", "Set speed", "Lower", "Raise", "Outdoor -3.4 °C", "Supply 18.2 °C",
+  "2 Running now", "Set speed", "Lower", "Raise", "Boost to 4 6h", "Outdoor -3.4 °C", "Supply 18.2 °C",
   "Extract 21.4 °C", "Exhaust 3.1 °C", "38.4% Humidity", "Supply fan 45.0%", "Extract fan 47.0%",
   "Season threshold 13.0 °C", "Winter mode On", "De-icing Not running", "Bypass Closed",
   "Filters due in 67d", "Alarm OK", "Change every 90d", "Changed early? Reset timer",
 ];
 const RESET = "Changed early? Reset timer";
+const BLOCKED = "Boost unavailable while the alarm is on.";
 /** Registers that differ from a healthy unit, texts it must show, and texts it must not. */
 const STATES = {
   normal: [{}, NORMAL],
-  alarm: [{ input: { 50: 4, 51: 2 } }, ["Ventilation alarm The unit reports an alarm.", "Alarm Problem"], ["Alarm OK"]],
+  alarm: [{ input: { 50: 4, 51: 2 } }, ["Ventilation alarm The unit reports an alarm.", "Alarm Problem", BLOCKED], ["Alarm OK", "Boost to 4"]],
   "filters due": [
     { input: { 49: 1, 50: 1, 110: 0 } },
-    ["Time to change the filters", "I've changed the filters"],
+    ["Time to change the filters", "I've changed the filters", BLOCKED],
     ["Filters due in", "Alarm OK", RESET],
   ],
   "filters due and an alarm": [
     { input: { 49: 1, 50: 4, 110: 0 } },
     ["Ventilation alarm The unit may be reporting a fault besides the filter.", "Time to change the filters",
-      "I've changed the filters", "Alarm Problem"],
+      "I've changed the filters", "Alarm Problem", BLOCKED],
   ],
-  "status 1 without the filter flag": [{ input: { 50: 1 } }, ["Checking the alarm"], ["Alarm OK"]],
+  "status 1 without the filter flag": [{ input: { 50: 1 } }, ["Checking the alarm", BLOCKED], ["Alarm OK"]],
   stopped: [
     { input: { 63: 0 }, holding: { 70: 0 } },
     ["0 Off", "Stopped. Raise starts it at speed 2."],
-    ["Running now"],
+    ["Running now", "Boost to 4"],
   ],
   stopping: [
     { holding: { 70: 0 } },
     ["2 Running now · Stop set", "Set to stop. The unit still reports level 2."],
   ],
-  "de-icing": [{ input: { 25: 0, 91: 1 } }, ["De-icing Running", "Supply fan 0.0%", "Alarm OK"]],
+  "de-icing": [{ input: { 25: 0, 91: 1 } }, ["De-icing Running", "Supply fan 0.0%", "Alarm OK", "Boost unavailable while the unit is de-icing."]],
   "bypass open": [{ input: { 23: 1, 72: 0 } }, ["Bypass Open", "Winter mode Off", "Alarm OK"]],
   "after-heater on": [{ input: { 26: 350, 74: 1 } }, ["After-heater 35.0%", "Alarm OK"]],
   "unreadable humidity": [{ input: { 31: 1001 } }, ["2 Running now", "Alarm OK", "Outdoor -3.4 °C"], ["38.4%"]],
@@ -250,20 +251,36 @@ if (process.env.MODE !== "subset") {
     }
   });
 
-  test("a boost in a YAML dashboard", async () => {
+  test("a boost and the way back", async () => {
+    await enter({});
+    await phone.goto(PATH);
+    await phone.expect(NORMAL, NOTICES);
+    const BOOSTED = ["4 Running now", "Boost active until", "Returns to speed 2.", "Boost ends In 6 hours", "End boost"];
+    await writes([[69, 4]], () => phone.tap("Boost to 4"));
+    await phone.expect(BOOSTED, ["Boost to 4"]);
+    if (existsSync("/out")) await phone.page.screenshot({ path: "/out/boost.png" });
+    await wide.goto(PATH);
+    await wide.expect(BOOSTED, ["Boost to 4"]);
+    await writes([[69, 2]], () => phone.tap("End boost"));
+    await phone.expect(NORMAL, NOTICES);
+
+    // Another speed ends it, and stopping too. The next start is at the earlier speed.
+    await writes([[69, 4]], () => phone.tap("Boost to 4"));
+    await phone.expect(BOOSTED);
+    await writes([[69, 3]], () => speed("Speed 3"));
+    await phone.expect(["3 Running now", "Boost to 4 6h"], NOTICES);
+    await writes([[69, 4]], () => phone.tap("Boost to 4"));
+    await phone.expect(["Returns to speed 3."]);
+    await writes([[70, 0]], () => call("fan.turn_off", { entity_id: "fan.nilan_cts400_unit_30_ventilation_requested_speed" }));
+    await phone.expect(["0 Off", "Stopped. Raise starts it at speed 3."], ["Boost active", "Ending boost", "End boost"]);
+    await writes([[69, 4], [70, 1], [69, 3]], () => phone.tap("Raise"));
+    await phone.expect(["3 Running now", "Boost to 4 6h"], NOTICES);
+  });
+
+  test("a YAML dashboard with the old boost option", async () => {
     await enter({});
     await phone.goto("/yaml-boost");
-    await phone.expect([...NORMAL, "Boost"], ["End boost", "Time left", "Boost unavailable", "can't be offered"]);
-    await writes([], async () => {
-      await phone.tap("Boost");
-      await phone.expect(["Boost active · Returns to speed 2.", "Time left", "End boost"]);
-      await phone.tap("Time left"); // Must not open the timer's dialog, which can pause it.
-      await phone.settle();
-      await phone.tap("End boost"); // Fails if a dialog covers it.
-      await phone.expect(["Ending boost · Waiting for speed 2."], ["End boost", "Time left"]);
-    });
-    await call("input_select.select_option", { entity_id: "input_select.test_boost_preset", option: "none" });
-    await phone.expect(["Boost"], ["Ending boost", "End boost", "Boost unavailable"]);
+    await phone.expect([...NORMAL, "The boost option isn't used anymore."], NOTICES);
   });
 
   test("a user without admin rights", async () => {
@@ -320,9 +337,15 @@ if (process.env.MODE !== "subset") {
     for (const dashboard of [phone, wide]) await dashboard.goto("/manifest.json");
     writeFileSync(`${COMPONENT}/manifest.json`, JSON.stringify({ ...manifest, version: "99.0.0" }));
     appendFileSync(`${COMPONENT}/www/dashboard.js`, "\nwindow.newVersion = true;\n");
+    // A boost must survive the restart.
+    await enter({});
+    await call("switch.turn_on", { entity_id: "switch.nilan_cts400_unit_30_boost" });
     await restart();
     await phone.goto(PATH);
-    await phone.expect(["Nilan CTS400 (unit 31)", ...NORMAL], NOTICES);
+    await phone.expect(["Nilan CTS400 (unit 31)", "4 Running now", "Boost active until", "Returns to speed 2."]);
+    assert.deepEqual(unit.writes, [[69, 4]]);
+    await phone.tap("End boost");
+    await phone.expect(NORMAL, NOTICES);
     assert.deepEqual(await loaded(), address("99.0.0"));
     assert.equal(await phone.page.evaluate(() => window.newVersion), true);
   });
