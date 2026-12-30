@@ -18,13 +18,13 @@ Reads and controls the unit over its local Modbus connection - no cloud and no a
 - A ready-made dashboard, if you want it
 - More than one unit
 
-This is a community project, not a Nilan product. It has been tested on a Comfort 250 Top with controller firmware 1.0, through a Waveshare RS485 TO ETH (B) gateway. Contributions for other controllers are welcome; include the controller model, firmware, and hardware test results.
+This is a community project, not a Nilan product. It has been tested on a Comfort 250 Top with controller firmware 1.0, through a Waveshare RS485 TO POE ETH (B) gateway. Contributions for other controllers are welcome; include the controller model, firmware, and hardware test results.
 
 ## Requirements
 
 - Home Assistant 2026.12.2 or newer
 - A Nilan unit with a CTS400 / ES1077 controller. Check the label on the controller.
-- A Modbus connection to the unit: a Modbus TCP gateway, or an RS485 adapter connected to Home Assistant
+- A Modbus connection to the unit: a Modbus TCP gateway, or an RS485 adapter connected to Home Assistant. See [how to connect the unit](docs/wiring.md), with a wiring diagram and the settings for a Waveshare gateway.
 
 Do you have Nilan's own internet gateway instead? Then look at [Genvex Connect](https://github.com/superrob/genvexconnect).
 
@@ -62,6 +62,8 @@ Or manually:
    - **RS485 adapter:** its serial device and unit ID. The connection uses Modbus RTU at 19200 baud, 8E1.
 
 The tested controller uses unit ID 30, which is also the default.
+
+If it can't connect, the [connection guide](docs/wiring.md#if-it-cant-connect) lists what to check.
 
 The last screen tells you where to add the [dashboard](#dashboard). It's optional.
 

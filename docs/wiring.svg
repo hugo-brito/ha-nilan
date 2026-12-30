@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560" width="800" height="560" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" fill="#1f2933">
+  <title id="t">Wiring between a Nilan CTS400 and an RS485 gateway</title>
+  <desc id="d">Pin 4 of the RJ45 socket, blue, goes to 485A. Pin 5, blue and white, goes to 485B. Pin 1 goes to GND. The other five pins stay unconnected and insulated.</desc>
+  <rect width="800" height="560" rx="12" fill="#ffffff"/>
+  <rect x="24" y="24" width="292" height="440" rx="10" fill="#eef2f5" stroke="#9aa8b4" stroke-width="2"/>
+  <text x="44" y="58" font-size="21" font-weight="700">Nilan CTS400</text>
+  <text x="44" y="82">RJ45 socket on top of the unit</text>
+  <rect x="560" y="98" width="216" height="270" rx="10" fill="#eef2f5" stroke="#9aa8b4" stroke-width="2"/>
+  <text x="580" y="40" font-size="21" font-weight="700">RS485 gateway</text>
+  <text x="580" y="64">for example Waveshare</text>
+  <text x="580" y="86">RS485 TO ETH (B)</text>
+  <rect x="270" y="106" width="32" height="32" rx="5" fill="#ffffff" stroke="#6b7885" stroke-width="1.5"/><text x="286" y="128" text-anchor="middle" font-weight="700" fill="#1f2933">1</text><text x="258" y="128" text-anchor="end" font-weight="700" fill="#1f2933">GND</text>
+  <rect x="270" y="149" width="32" height="32" rx="5" fill="#dfe5ea" stroke="#6b7885" stroke-width="1.5"/><text x="286" y="171" text-anchor="middle" font-weight="400" fill="#6b7885">2</text><text x="258" y="171" text-anchor="end" font-weight="400" fill="#6b7885">User selection 1</text>
+  <path d="M302 165 h38" stroke="#9aa8b4" stroke-width="4" fill="none"/><path d="M344 158 l14 14 m0 -14 l-14 14" stroke="#9aa8b4" stroke-width="2.5" fill="none"/>
+  <rect x="270" y="192" width="32" height="32" rx="5" fill="#dfe5ea" stroke="#6b7885" stroke-width="1.5"/><text x="286" y="214" text-anchor="middle" font-weight="400" fill="#6b7885">3</text><text x="258" y="214" text-anchor="end" font-weight="400" fill="#6b7885">User selection 2</text>
+  <path d="M302 208 h38" stroke="#9aa8b4" stroke-width="4" fill="none"/><path d="M344 201 l14 14 m0 -14 l-14 14" stroke="#9aa8b4" stroke-width="2.5" fill="none"/>
+  <rect x="270" y="235" width="32" height="32" rx="5" fill="#ffffff" stroke="#6b7885" stroke-width="1.5"/><text x="286" y="257" text-anchor="middle" font-weight="700" fill="#1f2933">4</text><text x="258" y="257" text-anchor="end" font-weight="700" fill="#1f2933">Modbus A1 (+)</text>
+  <rect x="270" y="278" width="32" height="32" rx="5" fill="#ffffff" stroke="#6b7885" stroke-width="1.5"/><text x="286" y="300" text-anchor="middle" font-weight="700" fill="#1f2933">5</text><text x="258" y="300" text-anchor="end" font-weight="700" fill="#1f2933">Modbus B1 (−)</text>
+  <rect x="270" y="321" width="32" height="32" rx="5" fill="#dfe5ea" stroke="#6b7885" stroke-width="1.5"/><text x="286" y="343" text-anchor="middle" font-weight="400" fill="#6b7885">6</text><text x="258" y="343" text-anchor="end" font-weight="400" fill="#6b7885">External sensor</text>
+  <path d="M302 337 h38" stroke="#9aa8b4" stroke-width="4" fill="none"/><path d="M344 330 l14 14 m0 -14 l-14 14" stroke="#9aa8b4" stroke-width="2.5" fill="none"/>
+  <rect x="270" y="364" width="32" height="32" rx="5" fill="#dfe5ea" stroke="#6b7885" stroke-width="1.5"/><text x="286" y="386" text-anchor="middle" font-weight="400" fill="#6b7885">7</text><text x="258" y="386" text-anchor="end" font-weight="400" fill="#6b7885">Fire thermostat</text>
+  <path d="M302 380 h38" stroke="#9aa8b4" stroke-width="4" fill="none"/><path d="M344 373 l14 14 m0 -14 l-14 14" stroke="#9aa8b4" stroke-width="2.5" fill="none"/>
+  <rect x="270" y="407" width="32" height="32" rx="5" fill="#dfe5ea" stroke="#6b7885" stroke-width="1.5"/><text x="286" y="429" text-anchor="middle" font-weight="400" fill="#6b7885">8</text><text x="258" y="429" text-anchor="end" font-weight="400" fill="#6b7885">User selection output</text>
+  <path d="M302 423 h38" stroke="#9aa8b4" stroke-width="4" fill="none"/><path d="M344 416 l14 14 m0 -14 l-14 14" stroke="#9aa8b4" stroke-width="2.5" fill="none"/>
+  <path d="M302 122 C 400 122, 460 122, 574 122" stroke="#2e9e5b" stroke-width="8" fill="none"/><path d="M302 122 C 400 122, 460 122, 574 122" stroke="#ffffff" stroke-width="5" fill="none"/><path d="M302 122 C 400 122, 460 122, 574 122" stroke="#2e9e5b" stroke-width="5" stroke-dasharray="14 14" fill="none"/>
+  <path d="M302 251 C 400 251, 460 251, 574 251" stroke="#2563c9" stroke-width="8" fill="none"/>
+  <path d="M302 294 C 400 294, 460 294, 574 294" stroke="#2563c9" stroke-width="8" fill="none"/><path d="M302 294 C 400 294, 460 294, 574 294" stroke="#ffffff" stroke-width="5" fill="none"/><path d="M302 294 C 400 294, 460 294, 574 294" stroke="#2563c9" stroke-width="5" stroke-dasharray="14 14" fill="none"/>
+  <circle cx="586" cy="122" r="13" fill="#ffffff" stroke="#6b7885" stroke-width="2"/><path d="M578 122 h16" stroke="#6b7885" stroke-width="2.5"/><text x="610" y="128" font-weight="700">GND</text>
+  <circle cx="586" cy="251" r="13" fill="#ffffff" stroke="#6b7885" stroke-width="2"/><path d="M578 251 h16" stroke="#6b7885" stroke-width="2.5"/><text x="610" y="257" font-weight="700">485A (+)</text>
+  <circle cx="586" cy="294" r="13" fill="#ffffff" stroke="#6b7885" stroke-width="2"/><path d="M578 294 h16" stroke="#6b7885" stroke-width="2.5"/><text x="610" y="300" font-weight="700">485B (−)</text>
+  <text x="376" y="148" font-size="15">green/white (type A cable)</text>
+  <text x="376" y="167" font-size="15">orange/white (type B)</text>
+  <text x="376" y="239" font-size="15">blue</text>
+  <text x="376" y="319" font-size="15">blue/white</text>
+  <text x="372" y="378" font-size="15" fill="#5a6773">Not used: insulate each</text>
+  <text x="372" y="397" font-size="15" fill="#5a6773">wire, so that none can touch</text>
+  <path d="M668 368 v52" stroke="#1f2933" stroke-width="3" fill="none"/><path d="M660 410 l8 12 l8 -12 z"/>
+  <text x="654" y="400" font-size="15" text-anchor="end">Ethernet</text>
+  <rect x="560" y="424" width="216" height="58" rx="10" fill="#e3f4fc" stroke="#18a0d8" stroke-width="2"/>
+  <text x="668" y="449" text-anchor="middle" font-weight="700">Home Assistant</text>
+  <text x="668" y="471" text-anchor="middle" font-size="15">Modbus TCP, port 502</text>
+  <text x="24" y="506" font-weight="700">No answer from the unit? Swap the wires on 485A and 485B.</text>
+  <text x="24" y="534">This socket is not a network port. Never plug it into a router or switch.</text>
+</svg>
