@@ -111,7 +111,8 @@ Rules:
   boost: another speed ends it, and a stopped unit is never started.
 - The humidity colors show how the unit reacts. Blue: it slows down. Green: it runs as set. Red: it speeds
   up. Yellow: once faster, it stays faster until humidity is below this.
-  - Blue is below 30 %, which Nilan documents as the factory setting.
+  - Blue is below 30 %, which Nilan documents as the factory setting. On the reference unit this also won
+    over set speed 4: a boost at 30.6 % humidity, just after it had been lower, stayed at level 1.
   - Nilan doesn't document what counts as high. On the reference unit it is 10 points above the average of
     the last 24 hours, and it slows down again 5 points above that average or after 60 minutes. These rules
     explain 98 % of 49,000 minutes at speed 2 over five weeks.
